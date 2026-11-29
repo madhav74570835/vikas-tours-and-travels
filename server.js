@@ -37,10 +37,48 @@ const TOLLGURU_KEY     = process.env.TOLLGURU_API_KEY || '';
 const TOLLGURU_SERVICE = process.env.TOLLGURU_SERVICE || 'gmaps'; // map service TollGuru should use
 const MAPS_KEY         = process.env.GOOGLE_MAPS_API_KEY || '';
 
-const DATA_FILE = path.join(__dirname, 'data.json');
+// Railway sets RAILWAY_VOLUME_MOUNT_PATH when a volume is attached, so data and logins survive redeploys
+const DATA_DIR     = process.env.DATA_DIR || process.env.RAILWAY_VOLUME_MOUNT_PATH || __dirname;
+const DATA_FILE    = path.join(DATA_DIR, 'data.json');
+const SESSION_FILE = path.join(DATA_DIR, 'sessions.json');
+const SESSION_MS   = 365 * 24 * 60 * 60 * 1000;   // stay logged in for a year, renewed each time the app opens
 const PAGE_FILE = 'home.html';
 
-const sessions = new Set();
+// Logins are saved to disk (as hashes), so a restart or redeploy does not log anyone out.
+const hashToken = t => crypto.createHash('sha256').update(t).digest('hex');
+const sessions = (() => {
+  try {
+    const now = Date.now();
+    return new Map(Object.entries(JSON.parse(fs.readFileSync(SESSION_FILE, 'utf8'))).filter(([, exp]) => exp > now));
+  } catch { return new Map(); }
+})();
+function persistSessions() {
+  try {
+    const temp = SESSION_FILE + '.tmp';
+    fs.writeFileSync(temp, JSON.stringify(Object.fromEntries(sessions)));
+    fs.renameSync(temp, SESSION_FILE);
+  } catch (e) { console.log('Could not save sessions:', e.message); }
+}
+function startSession(req, res, oldToken) {
+  const token = oldToken || crypto.randomBytes(32).toString('hex');
+  sessions.set(hashToken(token), Date.now() + SESSION_MS);
+  persistSessions();
+  const secure = req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : '';
+  res.setHeader('Set-Cookie', `session=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${SESSION_MS / 1000}${secure}`);
+}
+
+// Installable-app files
+const MANIFEST = JSON.stringify({
+  name: 'Vikas Tours And Travels', short_name: 'Vikas Tours', start_url: '/', scope: '/',
+  display: 'standalone', background_color: '#0a1f44', theme_color: '#0a1f44',
+  icons: [
+    { src: '/images/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any maskable' },
+    { src: '/images/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any maskable' }
+  ]
+});
+const SW_CODE = `self.addEventListener('install', () => self.skipWaiting());
+self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
+self.addEventListener('fetch', () => {});`;
 
 // Every list the app saves. "tolls" is new: toll amounts you saved from real FASTag bills.
 const blankData = {
@@ -107,7 +145,11 @@ function getToken(req) {
 
 function isSignedIn(req) {
   const token = getToken(req);
-  return Boolean(token && sessions.has(token));
+  if (!token) return false;
+  const exp = sessions.get(hashToken(token));
+  if (!exp) return false;
+  if (exp < Date.now()) { sessions.delete(hashToken(token)); persistSessions(); return false; }
+  return true;
 }
 
 function tollProvider() {
@@ -206,16 +248,14 @@ const server = http.createServer(async (req, res) => {
       if (id !== LOGIN_ID || password !== LOGIN_PASSWORD) {
         return send(res, 401, { error: 'Login ID or password is incorrect.' });
       }
-      const token = crypto.randomBytes(32).toString('hex');
-      sessions.add(token);
-      res.setHeader('Set-Cookie', `session=${token}; HttpOnly; SameSite=Strict; Path=/`);
+      startSession(req, res);
       return send(res, 200, { ok: true });
     }
 
     // ---------- Logout ----------
     if (req.method === 'POST' && url.pathname === '/api/logout') {
       const token = getToken(req);
-      if (token) sessions.delete(token);
+      if (token) { sessions.delete(hashToken(token)); persistSessions(); }
       res.setHeader('Set-Cookie', 'session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0');
       return send(res, 200, { ok: true });
     }
@@ -223,6 +263,12 @@ const server = http.createServer(async (req, res) => {
     // ---------- Everything else under /api needs a login ----------
     if (url.pathname.startsWith('/api/')) {
       if (!isSignedIn(req)) return send(res, 401, { error: 'Please log in again.' });
+
+      // The app calls this on start: if it succeeds the device is still logged in (and the year starts again)
+      if (req.method === 'GET' && url.pathname === '/api/me') {
+        startSession(req, res, getToken(req));
+        return send(res, 200, { ok: true });
+      }
 
       // Which toll source is switched on
       if (req.method === 'GET' && url.pathname === '/api/config') {
@@ -285,6 +331,14 @@ const server = http.createServer(async (req, res) => {
       }
       res.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'public, max-age=3600' });
       return res.end(fs.readFileSync(file));
+    }
+
+    if (req.method === 'GET' && url.pathname === '/manifest.webmanifest') {
+      return send(res, 200, MANIFEST, 'application/manifest+json; charset=utf-8');
+    }
+    if (req.method === 'GET' && url.pathname === '/sw.js') {
+      res.setHeader('Cache-Control', 'no-cache');
+      return send(res, 200, SW_CODE, 'text/javascript; charset=utf-8');
     }
 
     // ---------- The web page ----------

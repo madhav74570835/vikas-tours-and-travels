@@ -2,7 +2,13 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <meta name="theme-color" content="#0a1f44">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Vikas Tours">
+  <link rel="apple-touch-icon" href="/images/icon-192.png">
   <title>Vikas Tours And Travels | Bus Booking, School Transport &amp; Tours</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -225,6 +231,48 @@
       .dash-banner .mini-bus { display: none; }
     }
     @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; } }
+
+    /* ===== APP SCREENS (phone-first) ===== */
+    .dash-banner { position: sticky; top: 0; z-index: 30; padding: calc(10px + env(safe-area-inset-top)) 16px 10px; }
+    .dash-banner h1 { font-size: 1.15rem; margin: 0; }
+    .dash-banner .brand, .dash-banner .muted, .dash-banner .mini-bus { display: none; }
+    .wrap { position: static; max-width: 720px; margin: 0 auto; padding: 14px 14px calc(92px + env(safe-area-inset-bottom)); }
+    .tabs { position: fixed; left: 0; right: 0; bottom: 0; z-index: 40; max-width: 720px; margin: 0 auto; gap: 2px;
+            padding: 6px 6px calc(6px + env(safe-area-inset-bottom)); border-radius: 18px 18px 0 0;
+            grid-template-columns: repeat(5, 1fr); box-shadow: 0 -6px 24px #12356b22; }
+    .tab { display: flex; flex-direction: column; align-items: center; padding: 6px 2px; font-size: 11px; line-height: 1.2; }
+    .tab span { font-size: 21px; margin: 0; }
+    .card { padding: 16px; border-radius: 18px; }
+    .field input, .field select { font-size: 16px; }
+    .add-btn { width: 100%; margin: 4px 0 10px; padding: 14px; }
+    .btn2 { display: flex; gap: 8px; } .btn2 .add-btn { flex: 1; }
+    details.more { margin: 8px 0; } details.more summary { cursor: pointer; font-weight: 600; color: var(--navy2); padding: 8px 0; }
+
+    .sheet { display: none; position: fixed; inset: 0; z-index: 60; background: var(--paper); overflow-y: auto; overscroll-behavior: contain; }
+    .sheet.open { display: block; animation: sheetIn .2s ease-out; }
+    @keyframes sheetIn { from { opacity: 0; transform: translateX(28px); } }
+    .sheet-head { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 10px; font-size: 17px;
+                  padding: calc(10px + env(safe-area-inset-top)) 12px 10px; background: #fff; border-bottom: 1px solid var(--line); }
+    .sheet-head .back { background: #eef3fc; color: var(--navy2); width: 40px; height: 40px; padding: 0; font-size: 26px; line-height: 1; border-radius: 12px; }
+    .sheet-body { max-width: 720px; margin: 0 auto; padding: 14px 14px calc(30px + env(safe-area-inset-bottom)); }
+    .sheet form.row { display: grid; gap: 2px; }
+    .sheet form .field { min-width: 0; }
+    .sheet form > button { width: 100%; padding: 14px; margin-top: 8px; }
+
+    @media (max-width: 700px) {
+      table { min-width: 0; }
+      thead { display: none; }
+      table, tbody, tr, td { display: block; width: 100%; }
+      tr { border: 1px solid var(--line); border-radius: 14px; padding: 10px 12px; margin-bottom: 10px; background: #fbfdff; }
+      td { border: 0; padding: 3px 0; display: flex; justify-content: space-between; gap: 12px; text-align: right; }
+      td::before { content: attr(data-label); color: var(--muted); font-size: 12px; text-align: left; flex: none; }
+      td:not([data-label]) { justify-content: flex-start; flex-wrap: wrap; gap: 6px; padding-top: 6px; }
+      td:not([data-label])::before, td:first-child::before { display: none; }
+      td:first-child { justify-content: flex-start; text-align: left; font-size: 15px; }
+      .stats { grid-template-columns: 1fr 1fr; }
+      #map { height: 300px; }
+    }
+    @media (prefers-reduced-motion: reduce) { .sheet.open { animation: none; } }
   </style>
 </head>
 
@@ -419,27 +467,27 @@
       <section id="school" class="panel active">
         <div class="card">
           <h2>School buses</h2>
-          <p class="muted">Add a bus first, then open its student list.</p>
-          <form id="schoolBusForm" class="row">
+          <button type="button" class="add-btn orange" data-open="sheet-schoolBusForm">+ Add school bus</button>
+          <div class="sheet formsheet" id="sheet-schoolBusForm"><header class="sheet-head"><button type="button" class="back" data-back aria-label="Back">‹</button><b>Add school bus</b></header><div class="sheet-body"><div class="card"><form id="schoolBusForm" class="row">
             <div class="field"><label>Bus registration number</label>
               <input name="reg" placeholder="AB12CD3456"  pattern="[A-Za-z]{2}[0-9]{2}[A-Za-z]{1,2}[0-9]{4}" title="Use format AB12CD3456" required></div>
             <div class="field"><label>Bus name</label>
               <input name="name" placeholder="School Bus 1"></div>
             <button>Add bus</button>
-          </form>
+          </form></div></div></div>
           <div id="schoolBuses" class="tablewrap"></div>
         </div>
 
-        <div id="schoolStudentArea" class="hide">
+        <div id="schoolStudentArea" class="sheet"><header class="sheet-head"><button type="button" class="back" data-back aria-label="Back">‹</button><b>Bus details</b></header><div class="sheet-body">
           <div class="card">
-            <h2 id="selectedSchoolBusTitle">Students</h2>
-            <form id="studentForm" class="row">
+            <h2 id="selectedSchoolBusTitle">Students</h2><button type="button" class="add-btn orange" data-open="sheet-studentForm">+ Add student</button>
+            <div class="sheet formsheet" id="sheet-studentForm"><header class="sheet-head"><button type="button" class="back" data-back aria-label="Back">‹</button><b>Add student</b></header><div class="sheet-body"><div class="card"><form id="studentForm" class="row">
               <div class="field"><label>Student name</label><input name="name" required></div>
               <div class="field"><label>Student / parent contact number</label>
                 <input name="phone" type="tel" inputmode="tel" pattern="[0-9]{10}" title="10-digit number" placeholder="10-digit phone number"></div>
               <div class="field"><label>Monthly fee (₹)</label><input name="fee" type="number" min="0" required></div>
               <button>Add student</button>
-            </form>
+            </form></div></div></div>
             <div id="busSummary" class="stats" style="margin-top:14px"></div>
             <div class="toolbar">
               <label class="muted">Check fees for month <input id="feeMonth" type="month"></label>
@@ -457,14 +505,14 @@
             <p class="muted">Payments are saved separately for each month with the date they were marked paid.</p>
             <div id="feeHistory" class="tablewrap"></div>
           </div>
-        </div>
+        </div></div>
       </section>
 
       <!-- ---------- BOOKINGS ---------- -->
       <section id="bookings" class="panel">
         <div class="card">
-          <h2>Booking calendar &amp; details</h2>
-          <form id="bookingForm" class="row">
+          <h2>Booking calendar &amp; details</h2><button type="button" class="add-btn orange" data-open="sheet-bookingForm">+ New booking</button>
+          <div class="sheet formsheet" id="sheet-bookingForm"><header class="sheet-head"><button type="button" class="back" data-back aria-label="Back">‹</button><b>New booking</b></header><div class="sheet-body"><div class="card"><form id="bookingForm" class="row">
             <div class="field"><label>Travel date</label><input name="date" type="date" required></div>
             <div class="field"><label>Customer name</label><input name="customer" required></div>
             <div class="field"><label>Phone</label><input name="phone" type="tel" pattern="[0-9]{10}" title="10-digit number"></div>
@@ -483,7 +531,7 @@
             <div class="field"><label>Total booking cost (₹)</label><input name="total" type="number" min="0" required></div>
             <div class="field"><label>Notes</label><input name="notes" placeholder="Pickup time, requirements"></div>
             <button>Add booking</button>
-          </form>
+          </form></div></div></div>
 
           <div class="notice">Booking day reminders work in this browser while the site is open.</div>
           <div class="toolbar">
@@ -501,9 +549,9 @@
           <h2>Trip cost calculator</h2>
           <p class="muted">Pick both ends. Any Indian city or town can be typed. Distance and time come from the built-in map;
             toll comes from a live toll service when it is set up.</p>
-          <div id="tollStatus" class="notice warn hide"></div>
+          <div id="tollStatus" class="notice warn hide"></div><button type="button" class="add-btn orange" data-open="sheet-routeForm">Calculate a trip</button>
 
-          <form id="routeForm" class="row">
+          <div class="sheet formsheet" id="sheet-routeForm"><header class="sheet-head"><button type="button" class="back" data-back aria-label="Back">‹</button><b>Calculate trip cost</b></header><div class="sheet-body"><div class="card"><form id="routeForm" class="row">
             <div class="field"><label>From — state</label><select name="originState" class="stateSelect" required></select></div>
             <div class="field"><label>From — city</label>
               <input name="originCity" class="cityInput" data-state="originState" list="routeOriginCities" placeholder="Type a city or choose" required>
@@ -523,19 +571,19 @@
               <select name="pay"><option value="tag">FASTag</option><option value="cash">Cash</option></select></div>
 
             <div class="field"><label>Cost per km (₹)</label><input name="rate" type="number" min="0" step="0.01" required></div>
-            <div class="field"><label>Backup toll estimate (₹ per km)</label><input name="tollRate" type="number" min="0" step="0.1" value="2.5" title="Used only when no live or saved toll is available"></div>
+            <details class="more"><summary>More cost options</summary><div class="field"><label>Backup toll estimate (₹ per km)</label><input name="tollRate" type="number" min="0" step="0.1" value="2.5" title="Used only when no live or saved toll is available"></div>
             <div class="field"><label>Driver allowance (₹ per day)</label><input name="allowance" type="number" min="0" value="500"></div>
-            <div class="field"><label>Other extra cost (₹)</label><input name="extra" type="number" min="0" value="0" title="Parking, permit, taxes, etc."></div>
+            <div class="field"><label>Other extra cost (₹)</label><input name="extra" type="number" min="0" value="0" title="Parking, permit, taxes, etc."></div></details>
             <div class="field"><label>Trip type</label>
               <select name="roundTrip"><option value="1">One way</option><option value="2">Round trip</option></select></div>
             <button class="orange">Find routes &amp; cost</button>
-          </form>
+          </form></div></div></div>
 
           <div id="routeResults"></div>
           <div id="map"></div>
-          <p class="notice">Toll priority: (1) a toll you saved from a real FASTag bill, (2) live price from the toll service, (3) the per-km estimate.
+          <details class="notice"><summary>How the cost is worked out</summary><p>Toll priority: (1) a toll you saved from a real FASTag bill, (2) live price from the toll service, (3) the per-km estimate.
             Round trip doubles the one-way toll; some plazas give return discounts, so check your bills.
-            A day of driving is counted as 10 hours for the allowance.</p>
+            A day of driving is counted as 10 hours for the allowance.</p></details>
         </div>
 
         <div class="card">
@@ -548,19 +596,19 @@
       <!-- ---------- BUS HEALTH ---------- -->
       <section id="health" class="panel">
         <div class="card">
-          <h2>Bus health &amp; trip history</h2>
-          <form id="busForm" class="row">
+          <h2>Bus health &amp; trip history</h2><div class="btn2"><button type="button" class="add-btn orange" data-open="sheet-busForm">+ Add bus</button><button type="button" class="add-btn " data-open="sheet-tripForm">+ Record trip</button></div>
+          <div class="sheet formsheet" id="sheet-busForm"><header class="sheet-head"><button type="button" class="back" data-back aria-label="Back">‹</button><b>Add bus</b></header><div class="sheet-body"><div class="card"><form id="busForm" class="row">
             <div class="field"><label>Registration number</label>
               <input name="reg" placeholder="AB12CD3456" pattern="[A-Za-z]{2}[0-9]{2}[A-Za-z]{2}[0-9]{4}" title="Use format AB12CD3456" required></div>
             <div class="field"><label>Bus name / notes</label><input name="name" placeholder="Optional"></div>
             <button>Add bus</button>
-          </form>
+          </form></div></div></div>
           <div id="busesList"></div>
         </div>
 
         <div class="card">
-          <h3>Record completed trip</h3>
-          <form id="tripForm" class="row">
+          
+          <div class="sheet formsheet" id="sheet-tripForm"><header class="sheet-head"><button type="button" class="back" data-back aria-label="Back">‹</button><b>Record trip</b></header><div class="sheet-body"><div class="card"><form id="tripForm" class="row">
             <div class="field"><label>Bus</label><select name="busId" id="tripBus" required></select></div>
             <div class="field"><label>Date</label><input name="date" type="date" required></div>
 
@@ -577,7 +625,7 @@
             <div class="field"><label>Distance travelled (km)</label><input name="km" type="number" min="0.1" step="0.1" required></div>
             <div class="field"><label>Service / health notes</label><input name="notes" placeholder="Optional"></div>
             <button>Save trip</button>
-          </form>
+          </form></div></div></div>
           <p class="notice">Distance is added from the trips you record here; this app does not GPS-track buses.</p>
         </div>
 
@@ -588,13 +636,13 @@
       <section id="drivers" class="panel">
         <div class="card">
           <h2>Drivers</h2>
-          <p class="muted">Add drivers, track monthly salary, extra money taken (advance) and payment status.</p>
-          <form id="driverForm" class="row">
+          <button type="button" class="add-btn orange" data-open="sheet-driverForm">+ Add driver</button>
+          <div class="sheet formsheet" id="sheet-driverForm"><header class="sheet-head"><button type="button" class="back" data-back aria-label="Back">‹</button><b>Add driver</b></header><div class="sheet-body"><div class="card"><form id="driverForm" class="row">
             <div class="field"><label>Driver name</label><input name="name" required></div>
             <div class="field"><label>Phone</label><input name="phone" type="tel" pattern="[0-9]{10}" title="10-digit number"></div>
             <div class="field"><label>Monthly salary (₹)</label><input name="salary" type="number" min="0" required></div>
             <button>Add driver</button>
-          </form>
+          </form></div></div></div>
 
           <div class="toolbar">
             <label class="muted">Month <input id="driverMonth" type="month"></label>
@@ -643,6 +691,25 @@
     let feeMonth    = currentMonth();
     let driverMonth = currentMonth();
     let tollProvider = 'none';
+
+    // Full-screen "pages" that slide over the list; the phone's Back button closes the top one.
+    const sheetStack = []; let ignorePop = 0;
+    function openSheet(id) { $('#' + id).classList.add('open'); sheetStack.push(id); history.pushState({ sheet: id }, ''); }
+    function closeTop(viaPop) {
+      const id = sheetStack.pop(); if (!id) return;
+      $('#' + id).classList.remove('open');
+      if (id === 'schoolStudentArea') { selectedSchoolBusId = null; render(); }
+      if (!viaPop) { ignorePop++; history.back(); }
+    }
+    window.addEventListener('popstate', () => { if (ignorePop) { ignorePop--; return; } closeTop(true); });
+
+    // Lets tables turn into cards on phones: each cell gets its column name
+    function labelCells() {
+      $$('table').forEach(t => {
+        const h = [...t.querySelectorAll('thead th')].map(x => x.textContent.trim());
+        t.querySelectorAll('tbody tr').forEach(r => [...r.children].forEach((c, i) => { if (h[i]) c.dataset.label = h[i]; }));
+      });
+    }
 
     async function api(url, options = {}) {
       const r = await fetch(url, {
@@ -694,6 +761,8 @@
     async function save() {
       await api('/api/data', { method: 'PUT', body: JSON.stringify(data) });
       render();
+      // after saving from an add-form, go back to the list behind it
+      if (sheetStack.length && $('#' + sheetStack.at(-1)).classList.contains('formsheet')) closeTop();
     }
 
     function table(rows, heads) {
@@ -822,6 +891,7 @@
       renderHealth();
       renderDrivers();
       renderSavedTolls();
+      labelCells();
       if (localStorage.getItem('vikas-language') === 'hi') setLanguage('hi');
     }
 
@@ -864,7 +934,6 @@
       }), ['Registration number / name', 'Students', `To collect (${feeMonth})`, 'Collected', 'Pending', '', '']);
 
       const bus = schoolBuses.find(b => b.id === selectedSchoolBusId);
-      $('#schoolStudentArea').classList.toggle('hide', !bus);
       $('#feeMonth').value = feeMonth;
       if (!bus) return;
 
@@ -1094,7 +1163,9 @@
     $('#routeForm').onsubmit = async e => {
       e.preventDefault();
       const f   = new FormData(e.target);
+      closeTop();
       const out = $('#routeResults');
+      setTimeout(() => out.scrollIntoView({ behavior: 'smooth', block: 'start' }), 300);
       out.innerHTML = '<p class="muted">Finding routes and toll…</p>';
       ensureMap();
 
@@ -1239,9 +1310,10 @@
       if (data.buses.some(b => b.reg.toUpperCase() === reg)) return alert('That registration number is already added.');
       const bus = { id: crypto.randomUUID(), reg, name: f.get('name'), school: true };
       data.buses.push(bus);
-      selectedSchoolBusId = bus.id;
       e.target.reset();
       await save();
+      // open the new bus's own page so students can be added right away
+      setTimeout(() => { selectedSchoolBusId = bus.id; render(); openSheet('schoolStudentArea'); }, 250);
     };
 
     $('#studentForm').onsubmit = async e => {
@@ -1309,10 +1381,13 @@
       if (!t) return;
       const d = t.dataset;
 
+      if (d.open) return openSheet(d.open);
+      if (d.back !== undefined) return history.back();
+
       if (d.selectSchoolbus) {
         selectedSchoolBusId = d.selectSchoolbus;
         render();
-        $('#schoolStudentArea').scrollIntoView({ behavior: 'smooth', block: 'start' });
+        openSheet('schoolStudentArea');
         return;
       }
 
@@ -1512,7 +1587,7 @@
         if (map[key]) n.nodeValue = n.nodeValue.replace(key, map[key]);
       }
       $$('.langBtn').forEach(b => b.textContent = language === 'hi' ? 'English' : 'हिन्दी');
-      localStorage.setItem('vikas-language', language);
+      localStorage.setItem('vikas-language', language); labelCells();
     }
 
     $$('.langBtn').forEach(b => b.onclick = () =>
@@ -1523,6 +1598,16 @@
        ===================================================== */
     fillStates();
     setInterval(checkBookingReminders, 60000);
+    if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+
+    // Already logged in on this device? Go straight to the app. Installed app + not logged in? Show the login box.
+    (async () => {
+      try {
+        const r = await fetch('/api/me');
+        if (r.ok) { showApp(true); await load(); return; }
+      } catch { /* offline: stay on the public page */ }
+      if (matchMedia('(display-mode: standalone)').matches) $('#loginScreen').classList.add('open');
+    })();
     if (localStorage.getItem('vikas-language') === 'hi') setLanguage('hi');
   </script>
 </body>
