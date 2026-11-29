@@ -1,0 +1,80 @@
+{
+  "students": [],
+  "bookings": [
+    {
+      "id": "95231538-3287-4524-a939-9271f15c147b",
+      "date": "2026-12-01",
+      "customer": "VIKAS KUMAR",
+      "phone": "9548043854",
+      "fromState": "Uttar Pradesh",
+      "fromCity": "Aligarh",
+      "toState": "Rajasthan",
+      "toCity": "gogamedi",
+      "advance": 1500,
+      "total": 12000,
+      "notes": "12:30am"
+    }
+  ],
+  "buses": [
+    {
+      "id": "f9086881-1d78-498f-8f55-f7b5259a8582",
+      "reg": "UP81FT8322",
+      "name": "SCHOOL BUS 1",
+      "school": true
+    },
+    {
+      "id": "18e7ec01-6071-4164-acf1-81e432126372",
+      "reg": "UP81CT2832",
+      "name": "schoolbus2",
+      "school": true
+    },
+    {
+      "id": "0a2c8091-6076-4e88-abef-4dcf0e276d9c",
+      "reg": "UP81CT9177",
+      "name": "SCHOOL BUS 3",
+      "school": true
+    },
+    {
+      "id": "2eacbfea-5438-4597-bfb7-6dab9022c770",
+      "reg": "UP81BT1948",
+      "name": "SCHOOL BUS 4",
+      "school": true
+    },
+    {
+      "id": "3e71a4de-6186-4beb-aede-aa391e81e848",
+      "reg": "UP17T8145",
+      "name": "SCHOOL BUS 5",
+      "school": true
+    }
+  ],
+  "trips": [],
+  "drivers": [
+    {
+      "id": "6d1037d3-d3c5-4061-bd64-d58fe1623527",
+      "name": "huihu",
+      "phone": "1234567890",
+      "salary": 10000,
+      "months": {
+        "2026-11": {
+          "paid": false,
+          "paidOn": null,
+          "advances": [
+            {
+              "date": "2026-11-29",
+              "amount": 2000,
+              "note": ""
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "a616a6db-9c05-4aaa-979b-229e49ba87ce",
+      "name": "chaudhary",
+      "phone": "5555555555",
+      "salary": 10000,
+      "months": {}
+    }
+  ],
+  "tolls": []
+}
