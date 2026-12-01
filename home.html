@@ -669,8 +669,8 @@
        YOUR BUSINESS DETAILS  (edit these 4 lines)
        ===================================================== */
     const BUSINESS = {
-      phone:    '+91 9548043854 , 9012334490',                // shown on the website, used for the Call button
-      whatsapp: '91 9012334490 , 9548043854',                   // country code + number, no + or spaces
+      phone:    ['+91 9548043854', '+91 9012334490'],                // shown on the website, used for the Call button
+      whatsapp: ['91 9012334490', '91 9548043854'],                   // country code + number, no + or spaces
       email:    'vikastoursandtravles@gmail.com',
       address:  'Aligarh, Uttar Pradesh, India'
     };
@@ -806,7 +806,11 @@
        ===================================================== */
     const places = {
       "Andhra Pradesh":    ["Amaravati", "Visakhapatnam", "Vijayawada", "Tirupati", "Guntur", "Nellore", "Kurnool"],
-      "Arunachal Pradesh": ["Itanagar", "Naharlagun", "Pasighat", "Tawang"],
+      "Arunachal Pradesh": ["Itanagar", "Naharlagun", "Tawang", "Bomdila", "Dirang", "Rupa", "Seppa", "Chayang Tajo", "Lemmi", "Doimukh",
+                             "Kimin", "Sagalee", "Yupia", "Ziro", "Yachuli", "Palin", "Koloriang", "Sangram", "Raga", "Daporijo", "Dumporijo", 
+                             "Aalo", "Basar", "Tato", "Mechukha", "Yingkiong", "Mariyang", "Geku", "Likabali", "Boleng", "Pangin", "Kaying",
+                            "Pasighat", "Ruksin", "Roing", "Anini", "Hawai", "Hayuliang", "Tezu", "Namsai", "Changlang", "Jairampur",
+                             "Miao", "Kharsang", "Bordumsa", "Khonsa", "Deomali", "Longding", "Kanubari"],
       "Assam":             ["Dispur", "Guwahati", "Dibrugarh", "Silchar", "Jorhat", "Tezpur"],
       "Bihar":             ["Patna", "Gaya", "Muzaffarpur", "Bhagalpur", "Darbhanga"],
       "Chhattisgarh":      ["Raipur", "Bhilai", "Bilaspur", "Durg", "Korba"],
