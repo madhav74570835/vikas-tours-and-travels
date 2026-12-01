@@ -789,7 +789,8 @@
     /* =====================================================
        PUBLIC WEBSITE: contact details + small helpers
        ===================================================== */
-    $('#telLink').href  = 'tel:' + BUSINESS.phone.replace(/\s/g, '');
+    $('#telLink').href = 'tel:' + BUSINESS.phone[0].replace(/\s/g, '');
+$('#telText').textContent = BUSINESS.phone.join(' | ');
     $('#callNow').href  = '#contact';
     $('#telText').textContent = BUSINESS.phone;
     $('#waLink').href   = 'https://wa.me/' + BUSINESS.whatsapp.replace(/\D/g, '') + '?text=' +
