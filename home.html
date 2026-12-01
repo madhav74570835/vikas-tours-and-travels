@@ -3,9 +3,6 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
-  <meta http-equiv="Pragma" content="no-cache">
-  <meta http-equiv="Expires" content="0">
   <link rel="manifest" href="/manifest.webmanifest">
   <meta name="theme-color" content="#0a1f44">
   <meta name="mobile-web-app-capable" content="yes">
@@ -237,8 +234,13 @@
 
     /* ===== APP SCREENS (phone-first) ===== */
     .dash-banner { position: sticky; top: 0; z-index: 30; padding: calc(10px + env(safe-area-inset-top)) 16px 10px; }
-    .dash-banner h1 { font-size: 1.15rem; margin: 0; }
-    .dash-banner .brand, .dash-banner .muted, .dash-banner .mini-bus { display: none; }
+    .dash-banner .brand { color: #fff !important; font-size: 1.1rem; letter-spacing: .03em; text-transform: none; line-height: 1.2; }
+    .dash-banner h1 { font-size: .8rem; font-weight: 500; margin: 0; color: #ffc43d; }
+    .dash-banner .muted, .dash-banner .mini-bus { display: none; }
+    .mapbar { display: flex; gap: 8px; overflow-x: auto; padding: 8px 12px; background: #fff; border-bottom: 1px solid var(--line); }
+    .mapbar button { flex: none; white-space: nowrap; }
+    #sheet-map { overflow: hidden; }
+    .sheet #map { height: calc(100vh - 125px); height: calc(100dvh - 125px); margin: 0; border: 0; border-radius: 0; }
     .wrap { position: static; max-width: 720px; margin: 0 auto; padding: 14px 14px calc(92px + env(safe-area-inset-bottom)); }
     .tabs { position: fixed; left: 0; right: 0; bottom: 0; z-index: 40; max-width: 720px; margin: 0 auto; gap: 2px;
             padding: 6px 6px calc(6px + env(safe-area-inset-bottom)); border-radius: 18px 18px 0 0;
@@ -338,7 +340,7 @@
           <h1>Vikas Tours <span>And Travels</span></h1>
           <p class="lead">School transport, tour packages, weddings and group travel. Clean buses, trusted drivers and honest prices, every trip.</p>
           <div class="cta">
-           <a class="btn orange" href="tel:+919548043854">Book Your Bus</a>
+            <a class="btn orange" id="callNow" href="#contact">Book Your Bus</a>
             <a class="btn ghost" href="#services">Our Services</a>
           </div>
           <div class="hero-points">
@@ -404,14 +406,17 @@
 
     <section class="block" id="contact">
       <div class="inner">
-        <div class="contact-lines">
-  <a href="tel:+919548043854">📞 +91 9548043854</a>
-  <a href="tel:+919012334490">📞 +91 9012334490</a>
-  <a href="https://wa.me/919012334490?text=Hello%20Vikas%20Tours%20And%20Travels%2C%20I%20want%20to%20book%20a%20bus." target="_blank" rel="noopener">💬 WhatsApp: 9012334490</a>
-  <a href="https://wa.me/919548043854?text=Hello%20Vikas%20Tours%20And%20Travels%2C%20I%20want%20to%20book%20a%20bus." target="_blank" rel="noopener">💬 WhatsApp: 9548043854</a>
-  <a href="mailto:vikastoursandtravles@gmail.com">✉️ vikastoursandtravles@gmail.com</a>
-  <div>📍 Aligarh, Uttar Pradesh, India</div>
-</div>
+        <div class="contact-box">
+          <div>
+            <h2>Ready to book your trip?</h2>
+            <p>Tell us your date, route and group size. We will send you a clear quote.</p>
+          </div>
+          <div class="contact-lines">
+            <a id="telLink" href="#">📞 <span id="telText"></span></a>
+            <a id="waLink" href="#" target="_blank" rel="noopener">💬 WhatsApp us</a>
+            <a id="mailLink" href="#">✉️ <span id="mailText"></span></a>
+            <div>📍 <span id="addrText"></span></div>
+          </div>
         </div>
       </div>
     </section>
@@ -580,7 +585,7 @@
           </form></div></div></div>
 
           <div id="routeResults"></div>
-          <div id="map"></div>
+          <div class="sheet" id="sheet-map"><header class="sheet-head"><button type="button" class="back" data-back aria-label="Back">‹</button><b>Route map</b></header><div id="mapRoutes" class="mapbar"></div><div id="map"></div></div>
           <details class="notice"><summary>How the cost is worked out</summary><p>Toll priority: (1) a toll you saved from a real FASTag bill, (2) live price from the toll service, (3) the per-km estimate.
             Round trip doubles the one-way toll; some plazas give return discounts, so check your bills.
             A day of driving is counted as 10 hours for the allowance.</p></details>
@@ -664,8 +669,8 @@
        YOUR BUSINESS DETAILS  (edit these 4 lines)
        ===================================================== */
     const BUSINESS = {
-      phone:    ['+91 9548043854', '+91 9012334490'],             // shown on the website, used for the Call button
-      whatsapp: ['919012334490', '919548043854'],                  // country code + number, no + or spaces
+      phone:    ['+91 9548043854', '+91 9012334490'],                // shown on the website, used for the Call button
+      whatsapp: '91 9012334490' , '9548043854',                   // country code + number, no + or spaces
       email:    'vikastoursandtravles@gmail.com',
       address:  'Aligarh, Uttar Pradesh, India'
     };
@@ -786,46 +791,26 @@
     /* =====================================================
        PUBLIC WEBSITE: contact details + small helpers
        ===================================================== */
-   /* =====================================================
-   PUBLIC WEBSITE: contact details + small helpers
-   ===================================================== */
-
-const phoneNumbers = Array.isArray(BUSINESS.phone)
-  ? BUSINESS.phone
-  : [BUSINESS.phone];
-
-const whatsappNumbers = Array.isArray(BUSINESS.whatsapp)
-  ? BUSINESS.whatsapp
-  : [BUSINESS.whatsapp];
-
-// Phone
-$('#telLink').href = 'tel:' + phoneNumbers[0].replace(/\D/g, '');
-$('#telText').textContent = phoneNumbers.join(' | ');
-
-// WhatsApp
-$('#waLink').href =
-  'https://wa.me/' + whatsappNumbers[0].replace(/\D/g, '') +
-  '?text=' + encodeURIComponent(
-    'Hello Vikas Tours And Travels, I want to book a bus.'
-  );
-
-// Email
-$('#mailLink').href = 'mailto:' + BUSINESS.email;
-$('#mailText').textContent = BUSINESS.email;
-
-// Location
-$('#addrText').textContent = BUSINESS.address;
-
-// Current year
-$('#yr').textContent = new Date().getFullYear();
-
+    $('#telLink').href  = 'tel:' + BUSINESS.phone.replace(/\s/g, '');
+    $('#callNow').href  = '#contact';
+    $('#telText').textContent = BUSINESS.phone;
+    $('#waLink').href   = 'https://wa.me/' + BUSINESS.whatsapp.replace(/\D/g, '') + '?text=' +
+                          encodeURIComponent('Hello Vikas Tours And Travels, I want to book a bus.');
+    $('#mailLink').href = 'mailto:' + BUSINESS.email;
+    $('#mailText').textContent = BUSINESS.email;
+    $('#addrText').textContent = BUSINESS.address;
+    $('#yr').textContent = new Date().getFullYear();
 
     /* =====================================================
        STATES & CITIES  (all 28 states + 8 Union Territories)
        ===================================================== */
     const places = {
       "Andhra Pradesh":    ["Amaravati", "Visakhapatnam", "Vijayawada", "Tirupati", "Guntur", "Nellore", "Kurnool"],
-      "Arunachal Pradesh": ["Itanagar", "Naharlagun", "Pasighat", "Tawang"],
+      "Arunachal Pradesh": ["Itanagar", "Naharlagun", "Tawang", "Bomdila", "Dirang", "Rupa", "Seppa", "Chayang Tajo", "Lemmi", "Doimukh",
+                             "Kimin", "Sagalee", "Yupia", "Ziro", "Yachuli", "Palin", "Koloriang", "Sangram", "Raga", "Daporijo", "Dumporijo", 
+                             "Aalo", "Basar", "Tato", "Mechukha", "Yingkiong", "Mariyang", "Geku", "Likabali", "Boleng", "Pangin", "Kaying",
+                            "Pasighat", "Ruksin", "Roing", "Anini", "Hawai", "Hayuliang", "Tezu", "Namsai", "Changlang", "Jairampur",
+                             "Miao", "Kharsang", "Bordumsa", "Khonsa", "Deomali", "Longding", "Kanubari"],
       "Assam":             ["Dispur", "Guwahati", "Dibrugarh", "Silchar", "Jorhat", "Tezpur"],
       "Bihar":             ["Patna", "Gaya", "Muzaffarpur", "Bhagalpur", "Darbhanga"],
       "Chhattisgarh":      ["Raipur", "Bhilai", "Bilaspur", "Durg", "Korba"],
@@ -1133,7 +1118,7 @@ $('#yr').textContent = new Date().getFullYear();
        Toll: saved bills > live toll service > per-km estimate
        ===================================================== */
     let map, routeLayers = [], mapMarkers = [];
-    let lastQuery = null;
+    let lastQuery = null, mapData = null;
 
     function ensureMap() {
       if (map) { map.invalidateSize(); return; }
@@ -1160,6 +1145,7 @@ $('#yr').textContent = new Date().getFullYear();
     }
 
     function drawRoutes(routes, activeIndex) {
+      if (!map || !$('#sheet-map').classList.contains('open')) return;   // only draw while the map screen is open
       routeLayers.forEach(l => map.removeLayer(l));
       routeLayers = [];
 
@@ -1174,6 +1160,24 @@ $('#yr').textContent = new Date().getFullYear();
       });
 
       map.fitBounds(routeLayers[activeIndex].getBounds(), { padding: [30, 30] });
+    }
+
+    function openMap() {
+      if (!mapData) return;
+      openSheet('sheet-map');
+      setTimeout(() => {
+        ensureMap();
+        mapMarkers.forEach(m => map.removeLayer(m));
+        mapMarkers = [L.marker([mapData.a.lat, mapData.a.lon]).addTo(map).bindPopup('Start'),
+                      L.marker([mapData.b.lat, mapData.b.lon]).addTo(map).bindPopup('Destination')];
+        drawMapRoutes();
+      }, 80);
+    }
+    function drawMapRoutes() {
+      const act = mapData.getActive();
+      $('#mapRoutes').innerHTML = mapData.routes.map(r =>
+        `<button type="button" class="small ${r.i === act ? '' : 'secondary'}" data-map-route="${r.i}">Route ${r.i + 1} · ${r.km.toFixed(0)} km</button>`).join('');
+      drawRoutes(mapData.routes, act);
     }
 
     const norm = s => String(s || '').trim().toLowerCase();
@@ -1191,7 +1195,6 @@ $('#yr').textContent = new Date().getFullYear();
       const out = $('#routeResults');
       setTimeout(() => out.scrollIntoView({ behavior: 'smooth', block: 'start' }), 300);
       out.innerHTML = '<p class="muted">Finding routes and toll…</p>';
-      ensureMap();
 
       try {
         const fromCity = f.get('originCity'), toCity = f.get('destinationCity');
@@ -1253,7 +1256,7 @@ $('#yr').textContent = new Date().getFullYear();
                          : '<span class="src est">estimate</span>';
 
         const show = () => {
-          out.innerHTML = (liveNote ? `<div class="notice warn">Live toll lookup failed: ${esc(liveNote)}. Showing estimates instead.</div>` : '') +
+          out.innerHTML = '<button type="button" class="add-btn secondary" data-open-map>🗺️ View routes on map</button>' + (liveNote ? `<div class="notice warn">Live toll lookup failed: ${esc(liveNote)}. Showing estimates instead.</div>` : '') +
             routes.map(r => `
             <div class="route-result ${r.i === active ? 'active' : ''}" data-route="${r.i}">
               <b>Route ${r.i + 1}${r.i === best.i ? ' — Best (lowest cost)' : ''}</b>
@@ -1277,12 +1280,7 @@ $('#yr').textContent = new Date().getFullYear();
         };
 
         show();
-        drawRoutes(routes, active);
-        mapMarkers.forEach(m => map.removeLayer(m));
-        mapMarkers = [
-          L.marker([a.lat, a.lon]).addTo(map).bindPopup('Start'),
-          L.marker([b.lat, b.lon]).addTo(map).bindPopup('Destination')
-        ];
+        mapData = { routes, a, b, getActive: () => active, setActive: i => { active = i; show(); } };
       } catch (err) {
         out.innerHTML = `<div class="route-result">${esc(err.message)}</div>`;
       }
@@ -1322,7 +1320,7 @@ $('#yr').textContent = new Date().getFullYear();
     $$('.tab').forEach(btn => btn.onclick = () => {
       $$('.tab').forEach(x => x.classList.toggle('active', x === btn));
       $$('.panel').forEach(x => x.classList.toggle('active', x.id === btn.dataset.tab));
-      if (btn.dataset.tab === 'costing') setTimeout(ensureMap, 50);
+      
     });
 
     /* =====================================================
@@ -1405,6 +1403,8 @@ $('#yr').textContent = new Date().getFullYear();
       if (!t) return;
       const d = t.dataset;
 
+      if (d.openMap !== undefined) return openMap();
+      if (d.mapRoute !== undefined) { mapData.setActive(Number(d.mapRoute)); return drawMapRoutes(); }
       if (d.open) return openSheet(d.open);
       if (d.back !== undefined) return history.back();
 
