@@ -242,6 +242,11 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
 
   try {
+    // ---------- Render health check ----------
+    if (req.method === 'GET' && url.pathname === '/healthz') {
+      return send(res, 200, { ok: true, service: 'vikas-tours' });
+    }
+
     // ---------- Login ----------
     if (req.method === 'POST' && url.pathname === '/api/login') {
       const { id, password } = await readBody(req);
@@ -347,14 +352,21 @@ const server = http.createServer(async (req, res) => {
       return send(res, 404, 'Not found', 'text/plain; charset=utf-8');
     }
     const html = fs.readFileSync(path.join(__dirname, PAGE_FILE), 'utf8');
-    send(res, 200, html, 'text/html; charset=utf-8');
+    res.writeHead(200, {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate',
+      'Pragma': 'no-cache',
+      'Expires': '0',
+      'X-Content-Type-Options': 'nosniff'
+    });
+    res.end(html);
 
   } catch (error) {
     send(res, 500, { error: error.message || 'Server error.' });
   }
 });
 
-server.listen(PORT, () => {
+server.listen(PORT, '0.0.0.0', () => {
   console.log(`Vikas Tours And Travels is running at http://localhost:${PORT}`);
   const p = tollProvider();
   console.log(p === 'none'
