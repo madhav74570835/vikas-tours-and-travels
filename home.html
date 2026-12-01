@@ -789,16 +789,39 @@
     /* =====================================================
        PUBLIC WEBSITE: contact details + small helpers
        ===================================================== */
-    $('#telLink').href = 'tel:' + BUSINESS.phone[0].replace(/\s/g, '');
-$('#telText').textContent = BUSINESS.phone.join(' | ');
-    $('#callNow').href  = '#contact';
-    $('#telText').textContent = BUSINESS.phone;
-    $('#waLink').href   = 'https://wa.me/' + BUSINESS.whatsapp.replace(/\D/g, '') + '?text=' +
-                          encodeURIComponent('Hello Vikas Tours And Travels, I want to book a bus.');
-    $('#mailLink').href = 'mailto:' + BUSINESS.email;
-    $('#mailText').textContent = BUSINESS.email;
-    $('#addrText').textContent = BUSINESS.address;
-    $('#yr').textContent = new Date().getFullYear();
+   /* =====================================================
+   PUBLIC WEBSITE: contact details + small helpers
+   ===================================================== */
+
+const phoneNumbers = Array.isArray(BUSINESS.phone)
+  ? BUSINESS.phone
+  : [BUSINESS.phone];
+
+const whatsappNumbers = Array.isArray(BUSINESS.whatsapp)
+  ? BUSINESS.whatsapp
+  : [BUSINESS.whatsapp];
+
+// Phone
+$('#telLink').href = 'tel:' + phoneNumbers[0].replace(/\D/g, '');
+$('#telText').textContent = phoneNumbers.join(' | ');
+
+// WhatsApp
+$('#waLink').href =
+  'https://wa.me/' + whatsappNumbers[0].replace(/\D/g, '') +
+  '?text=' + encodeURIComponent(
+    'Hello Vikas Tours And Travels, I want to book a bus.'
+  );
+
+// Email
+$('#mailLink').href = 'mailto:' + BUSINESS.email;
+$('#mailText').textContent = BUSINESS.email;
+
+// Location
+$('#addrText').textContent = BUSINESS.address;
+
+// Current year
+$('#yr').textContent = new Date().getFullYear();
+
 
     /* =====================================================
        STATES & CITIES  (all 28 states + 8 Union Territories)
