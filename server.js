@@ -38,27 +38,33 @@ const TOLLGURU_KEY     = process.env.TOLLGURU_API_KEY || '';
 const TOLLGURU_SERVICE = process.env.TOLLGURU_SERVICE || 'gmaps'; // map service TollGuru should use
 const MAPS_KEY         = process.env.GOOGLE_MAPS_API_KEY || '';
 
-// Neon PostgreSQL storage. If DATABASE_URL is not configured, local JSON
-// storage remains available for local development only.
-const DATA_DIR     = process.env.DATA_DIR || process.env.RAILWAY_VOLUME_MOUNT_PATH || __dirname;
-const DATA_FILE    = path.join(DATA_DIR, 'data.json');
+const blankData = {
+  students: [],
+  bookings: [],
+  buses:    [],
+  trips:    [],
+  drivers:  [],
+  tolls:    []
+};
+
+// Neon PostgreSQL storage. Local JSON is retained only for first-time import
+// and local development when DATABASE_URL is not configured.
+const DATA_DIR = process.env.DATA_DIR || process.env.RAILWAY_VOLUME_MOUNT_PATH || __dirname;
+const DATA_FILE = path.join(DATA_DIR, 'data.json');
 const SESSION_FILE = path.join(DATA_DIR, 'sessions.json');
-const SESSION_MS   = 365 * 24 * 60 * 60 * 1000;
+const SESSION_MS = 365 * 24 * 60 * 60 * 1000;
 const PAGE_FILE = 'home.html';
 
 const pool = process.env.DATABASE_URL
   ? new Pool({
       connectionString: process.env.DATABASE_URL,
-      ssl: { rejectUnauthorized: false },
       max: 5,
       idleTimeoutMillis: 30000,
       connectionTimeoutMillis: 10000
     })
   : null;
 
-if (pool) {
-  pool.on('error', err => console.error('Unexpected PostgreSQL pool error:', err.message));
-}
+if (pool) pool.on('error', err => console.error('Unexpected PostgreSQL pool error:', err.message));
 
 const hashToken = t => crypto.createHash('sha256').update(t).digest('hex');
 const sessions = new Map();
@@ -98,27 +104,21 @@ async function initStorage() {
     return;
   }
 
-  await pool.query(`
-    CREATE TABLE IF NOT EXISTS app_data (
-      id SMALLINT PRIMARY KEY CHECK (id = 1),
-      payload JSONB NOT NULL,
-      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-    )
-  `);
-  await pool.query(`
-    CREATE TABLE IF NOT EXISTS app_sessions (
-      token_hash TEXT PRIMARY KEY,
-      expires_at BIGINT NOT NULL
-    )
-  `);
+  await pool.query(`CREATE TABLE IF NOT EXISTS app_data (
+    id SMALLINT PRIMARY KEY CHECK (id = 1),
+    payload JSONB NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  )`);
+  await pool.query(`CREATE TABLE IF NOT EXISTS app_sessions (
+    token_hash TEXT PRIMARY KEY,
+    expires_at BIGINT NOT NULL
+  )`);
 
   const current = await pool.query('SELECT id FROM app_data WHERE id = 1');
   if (current.rowCount === 0) {
-    // One-time import: existing repository data.json is copied only if Neon is empty.
-    const initialData = readLocalData();
     await pool.query(
       'INSERT INTO app_data (id, payload) VALUES (1, $1::jsonb) ON CONFLICT (id) DO NOTHING',
-      [JSON.stringify(initialData)]
+      [JSON.stringify(readLocalData())]
     );
     console.log('Initial data.json import completed (or blank data initialized).');
   }
@@ -127,80 +127,8 @@ async function initStorage() {
     'SELECT token_hash, expires_at FROM app_sessions WHERE expires_at > $1',
     [Date.now()]
   );
-  for (const row of savedSessions.rows) {
-    sessions.set(row.token_hash, Number(row.expires_at));
-  }
+  for (const row of savedSessions.rows) sessions.set(row.token_hash, Number(row.expires_at));
   console.log('Neon PostgreSQL storage connected.');
-}
-
-
-async function readData() {
-  if (!pool) return readLocalData();
-  const result = await pool.query('SELECT payload FROM app_data WHERE id = 1');
-  return result.rows[0]
-    ? { ...blankData, ...result.rows[0].payload }
-    : { ...blankData };
-}
-
-async function saveData(data) {
-  if (!pool) {
-    const temp = DATA_FILE + '.tmp';
-    fs.writeFileSync(temp, JSON.stringify(data, null, 2));
-    fs.renameSync(temp, DATA_FILE);
-    return;
-  }
-  await pool.query(
-    `INSERT INTO app_data (id, payload, updated_at)
-     VALUES (1, $1::jsonb, NOW())
-     ON CONFLICT (id) DO UPDATE
-     SET payload = EXCLUDED.payload, updated_at = NOW()`,
-    [JSON.stringify(data)]
-  );
-}
-
-async function startSession(req, res, oldToken) {
-  const token = oldToken || crypto.randomBytes(32).toString('hex');
-  const tokenHash = hashToken(token);
-  const expiresAt = Date.now() + SESSION_MS;
-  sessions.set(tokenHash, expiresAt);
-
-  if (pool) {
-    await pool.query(
-      `INSERT INTO app_sessions (token_hash, expires_at) VALUES ($1, $2)
-       ON CONFLICT (token_hash) DO UPDATE SET expires_at = EXCLUDED.expires_at`,
-      [tokenHash, expiresAt]
-    );
-  } else {
-    persistLocalSessions();
-  }
-
-  const secure = req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : '';
-  res.setHeader('Set-Cookie', `session=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${SESSION_MS / 1000}${secure}`);
-  return token;
-}
-
-async function endSession(token) {
-  if (!token) return;
-  const tokenHash = hashToken(token);
-  sessions.delete(tokenHash);
-  if (pool) {
-    await pool.query('DELETE FROM app_sessions WHERE token_hash = $1', [tokenHash]);
-  } else {
-    persistLocalSessions();
-  }
-}
-
-async function isSignedIn(req) {
-  const token = getToken(req);
-  if (!token) return false;
-  const tokenHash = hashToken(token);
-  const exp = sessions.get(tokenHash);
-  if (!exp) return false;
-  if (exp < Date.now()) {
-    await endSession(token);
-    return false;
-  }
-  return true;
 }
 
 async function send(res, status, body, type = 'application/json; charset=utf-8') {
@@ -234,6 +162,15 @@ function getToken(req) {
     .find(x => x.startsWith('session='))
     ?.slice(8);
 }
+function isSignedIn(req) {
+  const token = getToken(req);
+  if (!token) return false;
+  const exp = sessions.get(hashToken(token));
+  if (!exp) return false;
+  if (exp < Date.now()) { sessions.delete(hashToken(token)); persistSessions(); return false; }
+  return true;
+}
+
 function tollProvider() {
   if (TOLLGURU_KEY) return 'tollguru';
   if (MAPS_KEY)     return 'google';
@@ -453,7 +390,7 @@ initStorage().then(() => {
     console.log(`Vikas Tours And Travels is running at http://localhost:${PORT}`);
     const p = tollProvider();
     console.log(p === 'none'
-      ? 'Toll lookup: OFF (add TOLLGURU_API_KEY in the Render environment for live toll prices)'
+      ? 'Toll lookup: OFF (add TOLLGURU_API_KEY in Render environment for live toll prices)'
       : `Toll lookup: ON (${p})`);
   });
 }).catch(error => {

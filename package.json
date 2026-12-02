@@ -1,7 +1,7 @@
 {
   "name": "vikas-tours-and-travels",
   "version": "1.0.0",
-  "description": "Vikas Tours And Travels web application",
+  "description": "Vikas Tours And Travels",
   "main": "server.js",
   "scripts": {
     "start": "node server.js"
@@ -11,5 +11,6 @@
   },
   "engines": {
     "node": ">=18"
-  }
+  },
+  "type": "commonjs"
 }
