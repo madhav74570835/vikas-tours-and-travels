@@ -131,6 +131,62 @@ async function initStorage() {
   console.log('Neon PostgreSQL storage connected.');
 }
 
+
+// Persistent data and login-session helpers shared by the website and Android WebView.
+async function readData() {
+  if (!pool) return readLocalData();
+  const result = await pool.query('SELECT payload FROM app_data WHERE id = 1');
+  return result.rows[0] ? { ...blankData, ...result.rows[0].payload } : { ...blankData };
+}
+
+async function saveData(data) {
+  if (!pool) {
+    const temp = DATA_FILE + '.tmp';
+    fs.writeFileSync(temp, JSON.stringify(data, null, 2));
+    fs.renameSync(temp, DATA_FILE);
+    return;
+  }
+  await pool.query(
+    `INSERT INTO app_data (id, payload, updated_at)
+     VALUES (1, $1::jsonb, NOW())
+     ON CONFLICT (id) DO UPDATE
+     SET payload = EXCLUDED.payload, updated_at = NOW()`,
+    [JSON.stringify(data)]
+  );
+}
+
+async function startSession(req, res, oldToken) {
+  const token = oldToken || crypto.randomBytes(32).toString('hex');
+  const tokenHash = hashToken(token);
+  const expiresAt = Date.now() + SESSION_MS;
+  sessions.set(tokenHash, expiresAt);
+
+  if (pool) {
+    await pool.query(
+      `INSERT INTO app_sessions (token_hash, expires_at) VALUES ($1, $2)
+       ON CONFLICT (token_hash) DO UPDATE SET expires_at = EXCLUDED.expires_at`,
+      [tokenHash, expiresAt]
+    );
+  } else {
+    persistLocalSessions();
+  }
+
+  const secure = req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : '';
+  res.setHeader('Set-Cookie', `session=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${SESSION_MS / 1000}${secure}`);
+  return token;
+}
+
+async function endSession(token) {
+  if (!token) return;
+  const tokenHash = hashToken(token);
+  sessions.delete(tokenHash);
+  if (pool) {
+    await pool.query('DELETE FROM app_sessions WHERE token_hash = $1', [tokenHash]);
+  } else {
+    persistLocalSessions();
+  }
+}
+
 async function send(res, status, body, type = 'application/json; charset=utf-8') {
   res.writeHead(status, { 'Content-Type': type, 'X-Content-Type-Options': 'nosniff' });
   res.end(type.startsWith('application/json') ? JSON.stringify(body) : body);
@@ -162,12 +218,16 @@ function getToken(req) {
     .find(x => x.startsWith('session='))
     ?.slice(8);
 }
-function isSignedIn(req) {
+async function isSignedIn(req) {
   const token = getToken(req);
   if (!token) return false;
-  const exp = sessions.get(hashToken(token));
+  const tokenHash = hashToken(token);
+  const exp = sessions.get(tokenHash);
   if (!exp) return false;
-  if (exp < Date.now()) { sessions.delete(hashToken(token)); persistSessions(); return false; }
+  if (exp < Date.now()) {
+    await endSession(token);
+    return false;
+  }
   return true;
 }
 
