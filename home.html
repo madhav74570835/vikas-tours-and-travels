@@ -717,13 +717,19 @@
     }
 
     async function api(url, options = {}) {
+            const saved = localStorage.getItem('vikas-token');
       const r = await fetch(url, {
         ...options,
-        headers: { 'Content-Type': 'application/json', ...(options.headers || {}) }
+               headers: {
+          'Content-Type': 'application/json',
+          ...(saved ? { 'X-Session-Token': saved } : {}),
+          ...(options.headers || {})
+        }
       });
       const d = await r.json().catch(() => ({}));
       if (r.status === 401 && !url.includes('/api/login')) {
         // The server was restarted or the session ended: go back to the login box
+                localStorage.removeItem('vikas-token');
         showApp(false);
         $('#loginScreen').classList.add('open');
         $('#loginError').textContent = 'Your session ended. Please log in again.';
@@ -1303,9 +1309,9 @@
     $('#loginForm').addEventListener('submit', async e => {
       e.preventDefault();
       $('#loginError').textContent = '';
-      try {
-        await api('/api/login', { method: 'POST',
+      try {        const res = await api('/api/login', { method: 'POST',
           body: JSON.stringify({ id: $('#loginId').value, password: $('#loginPassword').value }) });
+        if (res.token) localStorage.setItem('vikas-token', res.token);
         $('#loginPassword').value = '';
         showApp(true);
         await load();
@@ -1314,6 +1320,7 @@
 
     $('#logout').onclick = async () => {
       await api('/api/logout', { method: 'POST', body: '{}' });
+            localStorage.removeItem('vikas-token');
       showApp(false);
     };
 
@@ -1625,10 +1632,16 @@
     if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 
     // Already logged in on this device? Go straight to the app. Installed app + not logged in? Show the login box.
-    (async () => {
+      (async () => {
       try {
-        const r = await fetch('/api/me');
-        if (r.ok) { showApp(true); await load(); return; }
+        const r = await fetch('/api/me', {
+          headers: { 'X-Session-Token': localStorage.getItem('vikas-token') || '' }
+        });
+        if (r.ok) {
+          const d = await r.json().catch(() => ({}));
+          if (d.token) localStorage.setItem('vikas-token', d.token);
+          showApp(true); await load(); return;
+        }
       } catch { /* offline: stay on the public page */ }
       if (matchMedia('(display-mode: standalone)').matches) $('#loginScreen').classList.add('open');
     })();
