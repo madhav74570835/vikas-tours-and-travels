@@ -12,7 +12,6 @@ const http   = require('node:http');
 const fs     = require('node:fs');
 const path   = require('node:path');
 const crypto = require('node:crypto');
-const { Pool } = require('pg');
 
 // ---------------------------------------------------------------------
 // Tiny .env reader (no packages needed)
@@ -38,6 +37,86 @@ const TOLLGURU_KEY     = process.env.TOLLGURU_API_KEY || '';
 const TOLLGURU_SERVICE = process.env.TOLLGURU_SERVICE || 'gmaps'; // map service TollGuru should use
 const MAPS_KEY         = process.env.GOOGLE_MAPS_API_KEY || '';
 
+// Railway sets RAILWAY_VOLUME_MOUNT_PATH when a volume is attached, so data and logins survive redeploys
+const DATA_DIR     = process.env.DATA_DIR || process.env.RAILWAY_VOLUME_MOUNT_PATH || __dirname;
+const DATA_FILE    = path.join(DATA_DIR, 'data.json');
+const SESSION_FILE = path.join(DATA_DIR, 'sessions.json');
+const SESSION_MS   = 365 * 24 * 60 * 60 * 1000;   // stay logged in for a year, renewed each time the app opens
+const PAGE_FILE = 'home.html';
+
+// ---------------------------------------------------------------------
+// Storage: Upstash Redis when it is connected (Vercel), normal files otherwise (your computer)
+// ---------------------------------------------------------------------
+const REDIS_URL   = process.env.UPSTASH_REDIS_REST_URL   || process.env.KV_REST_API_URL   || '';
+const REDIS_TOKEN = process.env.UPSTASH_REDIS_REST_TOKEN || process.env.KV_REST_API_TOKEN || '';
+const USE_REDIS   = Boolean(REDIS_URL && REDIS_TOKEN);
+
+async function redis(...command) {
+  const response = await fetch(REDIS_URL, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${REDIS_TOKEN}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify(command)
+  });
+  const out = await response.json().catch(() => ({}));
+  if (!response.ok || out.error) throw new Error(out.error || `Database error ${response.status}`);
+  return out.result;
+}
+
+function needDatabase() {
+  if (process.env.VERCEL && !USE_REDIS) {
+    throw new Error('Database is not connected. Connect Upstash Redis to this project in Vercel, then redeploy.');
+  }
+}
+
+// Logins are saved as hashes, so a restart or redeploy does not log anyone out.
+const hashToken = t => crypto.createHash('sha256').update(t).digest('hex');
+
+function readSessionFile() {
+  try { return JSON.parse(fs.readFileSync(SESSION_FILE, 'utf8')); }
+  catch { return {}; }
+}
+function writeSessionFile(all) {
+  try { fs.writeFileSync(SESSION_FILE, JSON.stringify(all)); }
+  catch (e) { console.log('Could not save sessions:', e.message); }
+}
+
+async function saveSession(token) {
+  needDatabase();
+  const key = hashToken(token);
+  if (USE_REDIS) return redis('SET', `session:${key}`, '1', 'EX', SESSION_MS / 1000);
+  writeSessionFile({ ...readSessionFile(), [key]: Date.now() + SESSION_MS });
+}
+
+async function deleteSession(token) {
+  needDatabase();
+  const key = hashToken(token);
+  if (USE_REDIS) return redis('DEL', `session:${key}`);
+  const all = readSessionFile();
+  delete all[key];
+  writeSessionFile(all);
+}
+
+async function startSession(req, res, oldToken) {
+  const token = oldToken || crypto.randomBytes(32).toString('hex');
+  await saveSession(token);
+  const secure = req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : '';
+  res.setHeader('Set-Cookie', `session=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${SESSION_MS / 1000}${secure}`);
+}
+
+// Installable-app files
+const MANIFEST = JSON.stringify({
+  name: 'Vikas Tours And Travels', short_name: 'Vikas Tours', start_url: '/', scope: '/',
+  display: 'standalone', background_color: '#0a1f44', theme_color: '#0a1f44',
+  icons: [
+    { src: '/images/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any maskable' },
+    { src: '/images/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any maskable' }
+  ]
+});
+const SW_CODE = `self.addEventListener('install', () => self.skipWaiting());
+self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
+self.addEventListener('fetch', () => {});`;
+
+// Every list the app saves. "tolls" is new: toll amounts you saved from real FASTag bills.
 const blankData = {
   students: [],
   bookings: [],
@@ -47,29 +126,15 @@ const blankData = {
   tolls:    []
 };
 
-// Neon PostgreSQL storage. Local JSON is retained only for first-time import
-// and local development when DATABASE_URL is not configured.
-const DATA_DIR = process.env.DATA_DIR || process.env.RAILWAY_VOLUME_MOUNT_PATH || __dirname;
-const DATA_FILE = path.join(DATA_DIR, 'data.json');
-const SESSION_FILE = path.join(DATA_DIR, 'sessions.json');
-const SESSION_MS = 365 * 24 * 60 * 60 * 1000;
-const PAGE_FILE = 'home.html';
+const IMAGE_TYPES = {
+  '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png',
+  '.webp': 'image/webp', '.svg': 'image/svg+xml'
+};
 
-const pool = process.env.DATABASE_URL
-  ? new Pool({
-      connectionString: process.env.DATABASE_URL,
-      max: 5,
-      idleTimeoutMillis: 30000,
-      connectionTimeoutMillis: 10000
-    })
-  : null;
-
-if (pool) pool.on('error', err => console.error('Unexpected PostgreSQL pool error:', err.message));
-
-const hashToken = t => crypto.createHash('sha256').update(t).digest('hex');
-const sessions = new Map();
-
-function readLocalData() {
+// ---------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------
+function readDataFile() {
   try {
     return { ...blankData, ...JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')) };
   } catch {
@@ -77,117 +142,24 @@ function readLocalData() {
   }
 }
 
-function readLocalSessions() {
-  try {
-    const now = Date.now();
-    return new Map(Object.entries(JSON.parse(fs.readFileSync(SESSION_FILE, 'utf8')))
-      .filter(([, exp]) => Number(exp) > now));
-  } catch {
-    return new Map();
-  }
-}
-
-function persistLocalSessions() {
-  try {
-    const temp = SESSION_FILE + '.tmp';
-    fs.writeFileSync(temp, JSON.stringify(Object.fromEntries(sessions)));
-    fs.renameSync(temp, SESSION_FILE);
-  } catch (e) {
-    console.log('Could not save local sessions:', e.message);
-  }
-}
-
-async function initStorage() {
-  if (!pool) {
-    for (const [tokenHash, expiry] of readLocalSessions()) sessions.set(tokenHash, expiry);
-    console.warn('DATABASE_URL is not set: using local JSON storage (not persistent on Render Free).');
-    return;
-  }
-
-  await pool.query(`CREATE TABLE IF NOT EXISTS app_data (
-    id SMALLINT PRIMARY KEY CHECK (id = 1),
-    payload JSONB NOT NULL,
-    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-  )`);
-  await pool.query(`CREATE TABLE IF NOT EXISTS app_sessions (
-    token_hash TEXT PRIMARY KEY,
-    expires_at BIGINT NOT NULL
-  )`);
-
-  const current = await pool.query('SELECT id FROM app_data WHERE id = 1');
-  if (current.rowCount === 0) {
-    await pool.query(
-      'INSERT INTO app_data (id, payload) VALUES (1, $1::jsonb) ON CONFLICT (id) DO NOTHING',
-      [JSON.stringify(readLocalData())]
-    );
-    console.log('Initial data.json import completed (or blank data initialized).');
-  }
-
-  const savedSessions = await pool.query(
-    'SELECT token_hash, expires_at FROM app_sessions WHERE expires_at > $1',
-    [Date.now()]
-  );
-  for (const row of savedSessions.rows) sessions.set(row.token_hash, Number(row.expires_at));
-  console.log('Neon PostgreSQL storage connected.');
-}
-
-
-// Persistent data and login-session helpers shared by the website and Android WebView.
 async function readData() {
-  if (!pool) return readLocalData();
-  const result = await pool.query('SELECT payload FROM app_data WHERE id = 1');
-  return result.rows[0] ? { ...blankData, ...result.rows[0].payload } : { ...blankData };
+  needDatabase();
+  if (!USE_REDIS) return readDataFile();
+  const saved = await redis('GET', 'data');
+  // Until the first save, start from the data.json that was uploaded with the code
+  return saved ? { ...blankData, ...JSON.parse(saved) } : readDataFile();
 }
 
 async function saveData(data) {
-  if (!pool) {
-    const temp = DATA_FILE + '.tmp';
-    fs.writeFileSync(temp, JSON.stringify(data, null, 2));
-    fs.renameSync(temp, DATA_FILE);
-    return;
-  }
-  await pool.query(
-    `INSERT INTO app_data (id, payload, updated_at)
-     VALUES (1, $1::jsonb, NOW())
-     ON CONFLICT (id) DO UPDATE
-     SET payload = EXCLUDED.payload, updated_at = NOW()`,
-    [JSON.stringify(data)]
-  );
+  needDatabase();
+  if (USE_REDIS) return redis('SET', 'data', JSON.stringify(data));
+  // Write to a temporary file first, then swap it in, so a crash can't corrupt data.json
+  const temp = DATA_FILE + '.tmp';
+  fs.writeFileSync(temp, JSON.stringify(data, null, 2));
+  fs.renameSync(temp, DATA_FILE);
 }
 
-async function startSession(req, res, oldToken) {
-  const token = oldToken || crypto.randomBytes(32).toString('hex');
-  const tokenHash = hashToken(token);
-  const expiresAt = Date.now() + SESSION_MS;
-  sessions.set(tokenHash, expiresAt);
-
-  if (pool) {
-    await pool.query(
-      `INSERT INTO app_sessions (token_hash, expires_at) VALUES ($1, $2)
-       ON CONFLICT (token_hash) DO UPDATE SET expires_at = EXCLUDED.expires_at`,
-      [tokenHash, expiresAt]
-    );
-  } else {
-    persistLocalSessions();
-  }
-
-  const secure = req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : '';
-  res.setHeader('Set-Cookie', `session=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${SESSION_MS / 1000}${secure}`);
-  return token;
-}
-
-async function endSession(token) {
-  if (!token) return;
-  const tokenHash = hashToken(token);
-  sessions.delete(tokenHash);
-  if (pool) {
-    await pool.query('DELETE FROM app_sessions WHERE token_hash = $1', [tokenHash]);
-  } else {
-    persistLocalSessions();
-  }
-}
-
-async function send(res, status, body, type = 'application/json; charset=utf-8') {
+function send(res, status, body, type = 'application/json; charset=utf-8') {
   res.writeHead(status, { 'Content-Type': type, 'X-Content-Type-Options': 'nosniff' });
   res.end(type.startsWith('application/json') ? JSON.stringify(body) : body);
 }
@@ -211,24 +183,19 @@ function readBody(req) {
 }
 
 function getToken(req) {
-  const fromHeader = req.headers['x-session-token'];
-  if (fromHeader) return String(fromHeader);
   return (req.headers.cookie || '')
     .split(';').map(x => x.trim())
     .find(x => x.startsWith('session='))
     ?.slice(8);
 }
+
 async function isSignedIn(req) {
   const token = getToken(req);
   if (!token) return false;
-  const tokenHash = hashToken(token);
-  const exp = sessions.get(tokenHash);
-  if (!exp) return false;
-  if (exp < Date.now()) {
-    await endSession(token);
-    return false;
-  }
-  return true;
+  needDatabase();
+  const key = hashToken(token);
+  if (USE_REDIS) return Boolean(await redis('GET', `session:${key}`));
+  return (readSessionFile()[key] || 0) > Date.now();
 }
 
 function tollProvider() {
@@ -321,26 +288,21 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
 
   try {
-    // ---------- Render health check ----------
-    if (req.method === 'GET' && url.pathname === '/healthz') {
-      return send(res, 200, { ok: true, service: 'vikas-tours' });
-    }
-
     // ---------- Login ----------
     if (req.method === 'POST' && url.pathname === '/api/login') {
       const { id, password } = await readBody(req);
       if (id !== LOGIN_ID || password !== LOGIN_PASSWORD) {
         return send(res, 401, { error: 'Login ID or password is incorrect.' });
       }
-           const token = await startSession(req, res);
-      return send(res, 200, { ok: true, token });
+      await startSession(req, res);
+      return send(res, 200, { ok: true });
     }
 
     // ---------- Logout ----------
     if (req.method === 'POST' && url.pathname === '/api/logout') {
       const token = getToken(req);
-      if (token) await endSession(token);
-            res.setHeader('Set-Cookie', 'session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0');
+      if (token) await deleteSession(token);
+      res.setHeader('Set-Cookie', 'session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0');
       return send(res, 200, { ok: true });
     }
 
@@ -350,8 +312,8 @@ const server = http.createServer(async (req, res) => {
 
       // The app calls this on start: if it succeeds the device is still logged in (and the year starts again)
       if (req.method === 'GET' && url.pathname === '/api/me') {
-                const token = await startSession(req, res, getToken(req));
-        return send(res, 200, { ok: true, token });
+        await startSession(req, res, getToken(req));
+        return send(res, 200, { ok: true });
       }
 
       // Which toll source is switched on
@@ -431,29 +393,17 @@ const server = http.createServer(async (req, res) => {
       return send(res, 404, 'Not found', 'text/plain; charset=utf-8');
     }
     const html = fs.readFileSync(path.join(__dirname, PAGE_FILE), 'utf8');
-    res.writeHead(200, {
-      'Content-Type': 'text/html; charset=utf-8',
-      'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate',
-      'Pragma': 'no-cache',
-      'Expires': '0',
-      'X-Content-Type-Options': 'nosniff'
-    });
-    res.end(html);
+    send(res, 200, html, 'text/html; charset=utf-8');
 
   } catch (error) {
     send(res, 500, { error: error.message || 'Server error.' });
   }
 });
 
-initStorage().then(() => {
-  server.listen(PORT, '0.0.0.0', () => {
-    console.log(`Vikas Tours And Travels is running at http://localhost:${PORT}`);
-    const p = tollProvider();
-    console.log(p === 'none'
-      ? 'Toll lookup: OFF (add TOLLGURU_API_KEY in Render environment for live toll prices)'
-      : `Toll lookup: ON (${p})`);
-  });
-}).catch(error => {
-  console.error('Could not initialize storage:', error);
-  process.exit(1);
+server.listen(PORT, () => {
+  console.log(`Vikas Tours And Travels is running at http://localhost:${PORT}`);
+  const p = tollProvider();
+  console.log(p === 'none'
+    ? 'Toll lookup: OFF (add TOLLGURU_API_KEY in .env for live toll prices; estimates are used until then)'
+    : `Toll lookup: ON (${p})`);
 });
