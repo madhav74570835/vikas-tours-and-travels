@@ -234,13 +234,8 @@
 
     /* ===== APP SCREENS (phone-first) ===== */
     .dash-banner { position: sticky; top: 0; z-index: 30; padding: calc(10px + env(safe-area-inset-top)) 16px 10px; }
-    .dash-banner .brand { color: #fff !important; font-size: 1.1rem; letter-spacing: .03em; text-transform: none; line-height: 1.2; }
-    .dash-banner h1 { font-size: .8rem; font-weight: 500; margin: 0; color: #ffc43d; }
-    .dash-banner .muted, .dash-banner .mini-bus { display: none; }
-    .mapbar { display: flex; gap: 8px; overflow-x: auto; padding: 8px 12px; background: #fff; border-bottom: 1px solid var(--line); }
-    .mapbar button { flex: none; white-space: nowrap; }
-    #sheet-map { overflow: hidden; }
-    .sheet #map { height: calc(100vh - 125px); height: calc(100dvh - 125px); margin: 0; border: 0; border-radius: 0; }
+    .dash-banner h1 { font-size: 1.15rem; margin: 0; }
+    .dash-banner .brand, .dash-banner .muted, .dash-banner .mini-bus { display: none; }
     .wrap { position: static; max-width: 720px; margin: 0 auto; padding: 14px 14px calc(92px + env(safe-area-inset-bottom)); }
     .tabs { position: fixed; left: 0; right: 0; bottom: 0; z-index: 40; max-width: 720px; margin: 0 auto; gap: 2px;
             padding: 6px 6px calc(6px + env(safe-area-inset-bottom)); border-radius: 18px 18px 0 0;
@@ -585,7 +580,7 @@
           </form></div></div></div>
 
           <div id="routeResults"></div>
-          <div class="sheet" id="sheet-map"><header class="sheet-head"><button type="button" class="back" data-back aria-label="Back">‹</button><b>Route map</b></header><div id="mapRoutes" class="mapbar"></div><div id="map"></div></div>
+          <div id="map"></div>
           <details class="notice"><summary>How the cost is worked out</summary><p>Toll priority: (1) a toll you saved from a real FASTag bill, (2) live price from the toll service, (3) the per-km estimate.
             Round trip doubles the one-way toll; some plazas give return discounts, so check your bills.
             A day of driving is counted as 10 hours for the allowance.</p></details>
@@ -669,8 +664,8 @@
        YOUR BUSINESS DETAILS  (edit these 4 lines)
        ===================================================== */
     const BUSINESS = {
-      phone:    '+91 9012334490',                // shown on the website, used for the Call button
-      whatsapp: '91 9012334490',                   // country code + number, no + or spaces
+      phone:    '+91 9548043854 , 9012334490',                // shown on the website, used for the Call button
+      whatsapp: '91 9012334490 , 9548043854',                   // country code + number, no + or spaces
       email:    'vikastoursandtravles@gmail.com',
       address:  'Aligarh, Uttar Pradesh, India'
     };
@@ -684,6 +679,45 @@
     const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({
       '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
     }[c]));
+
+    // Original English data stays unchanged; only its visible label is switched.
+    const hindiTextCache = new Map();
+    const showData = value => {
+      const original = String(value ?? '');
+      return `<span class="data-value" data-original="${esc(original)}">${esc(original)}</span>`;
+    };
+
+    async function transliterateHindi(value) {
+      const text = String(value ?? '').trim();
+      if (!text) return text;
+      if (hindiTextCache.has(text)) return hindiTextCache.get(text);
+      try {
+        const url = 'https://inputtools.google.com/request?text=' + encodeURIComponent(text)
+          + '&itc=hi-t-i0-und&num=1&cp=0&cs=1&ie=utf-8&oe=utf-8';
+        const response = await fetch(url);
+        if (!response.ok) throw new Error('Hindi transliteration unavailable');
+        const result = await response.json();
+        const converted = result?.[1]?.[0]?.[1]?.[0];
+        const output = typeof converted === 'string' && converted ? converted : text;
+        hindiTextCache.set(text, output);
+        return output;
+      } catch {
+        return text;
+      }
+    }
+
+    async function applyDataLanguage() {
+      const hindi = localStorage.getItem('vikas-language') === 'hi';
+      const nodes = [...document.querySelectorAll('.data-value, option[data-original]')];
+      if (!hindi) {
+        nodes.forEach(node => { node.textContent = node.dataset.original ?? ''; });
+        return;
+      }
+      await Promise.all(nodes.map(async node => {
+        const converted = await transliterateHindi(node.dataset.original ?? '');
+        if (localStorage.getItem('vikas-language') === 'hi') node.textContent = converted;
+      }));
+    }
 
     const inr = n => '₹' + Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 });
 
@@ -717,19 +751,13 @@
     }
 
     async function api(url, options = {}) {
-            const saved = localStorage.getItem('vikas-token');
       const r = await fetch(url, {
         ...options,
-               headers: {
-          'Content-Type': 'application/json',
-          ...(saved ? { 'X-Session-Token': saved } : {}),
-          ...(options.headers || {})
-        }
+        headers: { 'Content-Type': 'application/json', ...(options.headers || {}) }
       });
       const d = await r.json().catch(() => ({}));
       if (r.status === 401 && !url.includes('/api/login')) {
         // The server was restarted or the session ended: go back to the login box
-                localStorage.removeItem('vikas-token');
         showApp(false);
         $('#loginScreen').classList.add('open');
         $('#loginError').textContent = 'Your session ended. Please log in again.';
@@ -812,11 +840,7 @@
        ===================================================== */
     const places = {
       "Andhra Pradesh":    ["Amaravati", "Visakhapatnam", "Vijayawada", "Tirupati", "Guntur", "Nellore", "Kurnool"],
-      "Arunachal Pradesh": ["Itanagar", "Naharlagun", "Tawang", "Bomdila", "Dirang", "Rupa", "Seppa", "Chayang Tajo", "Lemmi", "Doimukh",
-                             "Kimin", "Sagalee", "Yupia", "Ziro", "Yachuli", "Palin", "Koloriang", "Sangram", "Raga", "Daporijo", "Dumporijo", 
-                             "Aalo", "Basar", "Tato", "Mechukha", "Yingkiong", "Mariyang", "Geku", "Likabali", "Boleng", "Pangin", "Kaying",
-                            "Pasighat", "Ruksin", "Roing", "Anini", "Hawai", "Hayuliang", "Tezu", "Namsai", "Changlang", "Jairampur",
-                             "Miao", "Kharsang", "Bordumsa", "Khonsa", "Deomali", "Longding", "Kanubari"],
+      "Arunachal Pradesh": ["Itanagar", "Naharlagun", "Pasighat", "Tawang"],
       "Assam":             ["Dispur", "Guwahati", "Dibrugarh", "Silchar", "Jorhat", "Tezpur"],
       "Bihar":             ["Patna", "Gaya", "Muzaffarpur", "Bhagalpur", "Darbhanga"],
       "Chhattisgarh":      ["Raipur", "Bhilai", "Bilaspur", "Durg", "Korba"],
@@ -855,7 +879,7 @@
     };
 
     function fillStates() {
-      const options = Object.keys(places).map(x => `<option>${esc(x)}</option>`).join('');
+      const options = Object.keys(places).map(x => `<option value="${esc(x)}" data-original="${esc(x)}">${esc(x)}</option>`).join('');
 
       $$('.stateSelect').forEach(select => {
         select.innerHTML = '<option value="">Select state / UT</option>' + options;
@@ -874,7 +898,7 @@
     function fillCities(input, state, cities) {
       const list    = document.getElementById(input.getAttribute('list'));
       const choices = cities || places[state] || [];
-      if (list) list.innerHTML = choices.map(c => `<option value="${esc(c)}"></option>`).join('');
+      if (list) list.innerHTML = choices.map(c => `<option value="${esc(c)}" data-original="${esc(c)}">${esc(c)}</option>`).join('');
     }
 
     let citySearchTimer;
@@ -937,7 +961,7 @@
         const t = totals(b.id);
         return `
         <tr>
-          <td><b>${esc(b.reg.toUpperCase())}</b> ${esc(b.name || '')}</td>
+          <td><b>${esc(b.reg.toUpperCase())}</b> ${showData(b.name || '')}</td>
           <td>${t.count}</td>
           <td><b>${inr(t.toCollect)}</b></td>
           <td>${inr(t.collected)}<br><small class="muted">Online ${inr(t.online)} · Cash ${inr(t.cash)}</small></td>
@@ -952,7 +976,7 @@
       $('#feeMonth').value = feeMonth;
       if (!bus) return;
 
-      $('#selectedSchoolBusTitle').textContent = `Students and fees — ${bus.reg.toUpperCase()} ${bus.name || ''}`;
+      $('#selectedSchoolBusTitle').innerHTML = `Students and fees — ${esc(bus.reg.toUpperCase())} ${showData(bus.name || '')}`;
 
       const students = data.students.filter(s => s.busId === bus.id);
       const isPaid   = s => Boolean(s.payments?.[feeMonth]?.paid);
@@ -974,7 +998,7 @@
         const p = s.payments?.[feeMonth];
         return `
           <tr>
-            <td>${esc(s.name)}</td>
+            <td>${showData(s.name)}</td>
             <td>${esc(s.phone || '—')}</td>
             <td>${inr(s.fee)}</td>
             <td><span class="badge ${p?.paid ? 'paid' : 'pending'}">${p?.paid ? 'Paid' : 'Pending'}</span>
@@ -1003,7 +1027,7 @@
       history.sort((a, b) => b.month.localeCompare(a.month) || b.date.localeCompare(a.date));
 
       $('#feeHistory').innerHTML = table(history.map(p => `
-        <tr><td>${esc(p.month)}</td><td>${esc(p.name)}</td><td>${inr(p.amount)}</td><td>${modeText(p.mode)}</td><td>${esc(p.date)}</td></tr>`),
+        <tr><td>${esc(p.month)}</td><td>${showData(p.name)}</td><td>${inr(p.amount)}</td><td>${modeText(p.mode)}</td><td>${esc(p.date)}</td></tr>`),
         ['Month', 'Student', 'Amount', 'Mode', 'Paid on']);
     }
 
@@ -1015,11 +1039,11 @@
       $('#bookingsTable').innerHTML = table(list.map(b => `
         <tr>
           <td>${esc(b.date)}</td>
-          <td>${esc(b.customer)}<br><span class="muted">${esc(b.phone)}</span></td>
-          <td>${esc(b.from || `${b.fromCity || ''}, ${b.fromState || ''}`)} → ${esc(b.to || `${b.toCity || ''}, ${b.toState || ''}`)}</td>
+          <td>${showData(b.customer)}<br><span class="muted">${esc(b.phone)}</span></td>
+          <td>${showData(b.from || `${b.fromCity || ''}, ${b.fromState || ''}`)} → ${showData(b.to || `${b.toCity || ''}, ${b.toState || ''}`)}</td>
           <td>${inr(b.advance)}</td>
           <td>${inr(b.total)}<br><span class="muted">Balance ${inr(Math.max(0, b.total - b.advance))}</span></td>
-          <td>${esc(b.notes)}</td>
+          <td>${showData(b.notes)}</td>
           <td><button class="small danger" data-booking-delete="${b.id}">Remove</button></td>
         </tr>`), ['Date', 'Customer', 'Journey', 'Advance', 'Total / balance', 'Notes', '']);
     }
@@ -1032,7 +1056,7 @@
         const km    = trips.reduce((sum, t) => sum + Number(t.km), 0);
         return `
           <tr>
-            <td><b>${esc(b.reg.toUpperCase())}</b><br>${esc(b.name)}</td>
+            <td><b>${esc(b.reg.toUpperCase())}</b><br>${showData(b.name)}</td>
             <td>${km.toFixed(1)} km recorded</td>
             <td>${trips.length} trips</td>
             <td><button class="small danger" data-bus-delete="${b.id}">Remove bus</button></td>
@@ -1049,7 +1073,7 @@
           <div class="card">
             <h3>${esc(b.reg.toUpperCase())} · trip history</h3>
             ${table(trips.map(t => `
-              <tr><td>${esc(t.date)}</td><td>${esc(t.from)} → ${esc(t.to)}</td><td>${esc(t.km)} km</td><td>${esc(t.notes)}</td></tr>`),
+              <tr><td>${esc(t.date)}</td><td>${showData(t.from)} → ${showData(t.to)}</td><td>${esc(t.km)} km</td><td>${showData(t.notes)}</td></tr>`),
               ['Date', 'Route', 'Distance', 'Notes'])}
           </div>`;
       }).join('') || '<div class="card empty">Add buses to keep their separate trip histories.</div>';
@@ -1076,11 +1100,11 @@
         if (rec.paid) paidOut += net; else stillDue += net;
 
         const advanceList = (rec.advances || []).map(a =>
-          `<small>${esc(a.date)}: ${inr(a.amount)} ${esc(a.note || '')}</small>`).join('<br>');
+          `<small>${esc(a.date)}: ${inr(a.amount)} ${showData(a.note || '')}</small>`).join('<br>');
 
         return `
           <tr>
-            <td><b>${esc(d.name)}</b><br><span class="muted">${esc(d.phone || '—')}</span></td>
+            <td><b>${showData(d.name)}</b><br><span class="muted">${esc(d.phone || '—')}</span></td>
             <td>${inr(d.salary)}</td>
             <td>${inr(extra)}<br>${advanceList}</td>
             <td><b>${inr(net)}</b></td>
@@ -1110,7 +1134,7 @@
     function renderSavedTolls() {
       $('#savedTolls').innerHTML = table(data.tolls.map(t => `
         <tr>
-          <td>${esc(t.from)} → ${esc(t.to)}</td>
+          <td>${showData(t.from)} → ${showData(t.to)}</td>
           <td>${t.vehicle === '3AxlesBus' ? 'Large bus (3 axles)' : 'Standard bus (2 axles)'}</td>
           <td><b>${inr(t.amount)}</b> <span class="muted">one way</span></td>
           <td>${esc(t.date || '')}</td>
@@ -1124,7 +1148,7 @@
        Toll: saved bills > live toll service > per-km estimate
        ===================================================== */
     let map, routeLayers = [], mapMarkers = [];
-    let lastQuery = null, mapData = null;
+    let lastQuery = null;
 
     function ensureMap() {
       if (map) { map.invalidateSize(); return; }
@@ -1151,7 +1175,6 @@
     }
 
     function drawRoutes(routes, activeIndex) {
-      if (!map || !$('#sheet-map').classList.contains('open')) return;   // only draw while the map screen is open
       routeLayers.forEach(l => map.removeLayer(l));
       routeLayers = [];
 
@@ -1166,24 +1189,6 @@
       });
 
       map.fitBounds(routeLayers[activeIndex].getBounds(), { padding: [30, 30] });
-    }
-
-    function openMap() {
-      if (!mapData) return;
-      openSheet('sheet-map');
-      setTimeout(() => {
-        ensureMap();
-        mapMarkers.forEach(m => map.removeLayer(m));
-        mapMarkers = [L.marker([mapData.a.lat, mapData.a.lon]).addTo(map).bindPopup('Start'),
-                      L.marker([mapData.b.lat, mapData.b.lon]).addTo(map).bindPopup('Destination')];
-        drawMapRoutes();
-      }, 80);
-    }
-    function drawMapRoutes() {
-      const act = mapData.getActive();
-      $('#mapRoutes').innerHTML = mapData.routes.map(r =>
-        `<button type="button" class="small ${r.i === act ? '' : 'secondary'}" data-map-route="${r.i}">Route ${r.i + 1} · ${r.km.toFixed(0)} km</button>`).join('');
-      drawRoutes(mapData.routes, act);
     }
 
     const norm = s => String(s || '').trim().toLowerCase();
@@ -1201,6 +1206,7 @@
       const out = $('#routeResults');
       setTimeout(() => out.scrollIntoView({ behavior: 'smooth', block: 'start' }), 300);
       out.innerHTML = '<p class="muted">Finding routes and toll…</p>';
+      ensureMap();
 
       try {
         const fromCity = f.get('originCity'), toCity = f.get('destinationCity');
@@ -1262,7 +1268,7 @@
                          : '<span class="src est">estimate</span>';
 
         const show = () => {
-          out.innerHTML = '<button type="button" class="add-btn secondary" data-open-map>🗺️ View routes on map</button>' + (liveNote ? `<div class="notice warn">Live toll lookup failed: ${esc(liveNote)}. Showing estimates instead.</div>` : '') +
+          out.innerHTML = (liveNote ? `<div class="notice warn">Live toll lookup failed: ${esc(liveNote)}. Showing estimates instead.</div>` : '') +
             routes.map(r => `
             <div class="route-result ${r.i === active ? 'active' : ''}" data-route="${r.i}">
               <b>Route ${r.i + 1}${r.i === best.i ? ' — Best (lowest cost)' : ''}</b>
@@ -1272,7 +1278,7 @@
               · Driver allowance: ${inr(r.driver)} · Other extra: ${inr(r.extra)}<br>
               <b>Total: ${inr(r.total)}</b>
               ${r.plazas.length ? `<details><summary>${r.plazas.length} toll plaza(s) on this route</summary>
-                ${r.plazas.map(p => `${esc(p.name)}${p.cost !== null ? ' — ' + inr(p.cost) : ''}`).join('<br>')}</details>` : ''}
+                ${r.plazas.map(p => `${showData(p.name)}${p.cost !== null ? ' — ' + inr(p.cost) : ''}`).join('<br>')}</details>` : ''}
               <div style="margin-top:6px"><button type="button" class="small secondary" data-save-toll="${r.tollOne.toFixed(2)}">
                 Save my actual toll for this route</button></div>
             </div>`).join('');
@@ -1286,7 +1292,12 @@
         };
 
         show();
-        mapData = { routes, a, b, getActive: () => active, setActive: i => { active = i; show(); } };
+        drawRoutes(routes, active);
+        mapMarkers.forEach(m => map.removeLayer(m));
+        mapMarkers = [
+          L.marker([a.lat, a.lon]).addTo(map).bindPopup('Start'),
+          L.marker([b.lat, b.lon]).addTo(map).bindPopup('Destination')
+        ];
       } catch (err) {
         out.innerHTML = `<div class="route-result">${esc(err.message)}</div>`;
       }
@@ -1309,9 +1320,9 @@
     $('#loginForm').addEventListener('submit', async e => {
       e.preventDefault();
       $('#loginError').textContent = '';
-      try {        const res = await api('/api/login', { method: 'POST',
+      try {
+        await api('/api/login', { method: 'POST',
           body: JSON.stringify({ id: $('#loginId').value, password: $('#loginPassword').value }) });
-        if (res.token) localStorage.setItem('vikas-token', res.token);
         $('#loginPassword').value = '';
         showApp(true);
         await load();
@@ -1320,14 +1331,13 @@
 
     $('#logout').onclick = async () => {
       await api('/api/logout', { method: 'POST', body: '{}' });
-            localStorage.removeItem('vikas-token');
       showApp(false);
     };
 
     $$('.tab').forEach(btn => btn.onclick = () => {
       $$('.tab').forEach(x => x.classList.toggle('active', x === btn));
       $$('.panel').forEach(x => x.classList.toggle('active', x.id === btn.dataset.tab));
-      
+      if (btn.dataset.tab === 'costing') setTimeout(ensureMap, 50);
     });
 
     /* =====================================================
@@ -1410,8 +1420,6 @@
       if (!t) return;
       const d = t.dataset;
 
-      if (d.openMap !== undefined) return openMap();
-      if (d.mapRoute !== undefined) { mapData.setActive(Number(d.mapRoute)); return drawMapRoutes(); }
       if (d.open) return openSheet(d.open);
       if (d.back !== undefined) return history.back();
 
@@ -1614,11 +1622,14 @@
       const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
       let n;
       while (n = walker.nextNode()) {
+        if (n.parentElement?.closest('.data-value, option[data-original]')) continue;
         const key = n.nodeValue.trim();
         if (map[key]) n.nodeValue = n.nodeValue.replace(key, map[key]);
       }
       $$('.langBtn').forEach(b => b.textContent = language === 'hi' ? 'English' : 'हिन्दी');
-      localStorage.setItem('vikas-language', language); labelCells();
+      localStorage.setItem('vikas-language', language);
+      labelCells();
+      applyDataLanguage();
     }
 
     $$('.langBtn').forEach(b => b.onclick = () =>
@@ -1632,16 +1643,10 @@
     if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 
     // Already logged in on this device? Go straight to the app. Installed app + not logged in? Show the login box.
-      (async () => {
+    (async () => {
       try {
-        const r = await fetch('/api/me', {
-          headers: { 'X-Session-Token': localStorage.getItem('vikas-token') || '' }
-        });
-        if (r.ok) {
-          const d = await r.json().catch(() => ({}));
-          if (d.token) localStorage.setItem('vikas-token', d.token);
-          showApp(true); await load(); return;
-        }
+        const r = await fetch('/api/me');
+        if (r.ok) { showApp(true); await load(); return; }
       } catch { /* offline: stay on the public page */ }
       if (matchMedia('(display-mode: standalone)').matches) $('#loginScreen').classList.add('open');
     })();
