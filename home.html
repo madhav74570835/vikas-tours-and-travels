@@ -278,6 +278,13 @@
       #map { height: 300px; }
     }
     @media (prefers-reduced-motion: reduce) { .sheet.open { animation: none; } }
+
+    #printArea { display: none; }
+    @media print {
+      body > *:not(#printArea) { display: none !important; }
+      #printArea { display: block; background: #fff; }
+      #printArea button { display: none; }
+    }
   </style>
 </head>
 
@@ -473,6 +480,7 @@
         <div class="card">
           <h2>School buses</h2>
           <button type="button" class="add-btn orange" data-open="sheet-schoolBusForm">+ Add school bus</button>
+          <button type="button" class="add-btn secondary" data-open="sheet-allStudents">📋 All students (bus-wise)</button>
           <div class="sheet formsheet" id="sheet-schoolBusForm"><header class="sheet-head"><button type="button" class="back" data-back aria-label="Back">‹</button><b>Add school bus</b></header><div class="sheet-body"><div class="card"><form id="schoolBusForm" class="row">
             <div class="field"><label>Bus registration number</label>
               <input name="reg" placeholder="AB12CD3456"  pattern="[A-Za-z]{2}[0-9]{2}[A-Za-z]{1,2}[0-9]{4}" title="Use format AB12CD3456" required></div>
@@ -512,6 +520,21 @@
           </div>
         </div></div>
       </section>
+
+      <div class="sheet" id="sheet-allStudents"><header class="sheet-head"><button type="button" class="back" data-back aria-label="Back">‹</button><b>All students (bus-wise)</b></header><div class="sheet-body">
+        <div class="btn2"><button type="button" class="add-btn secondary" id="downloadStudents">Download list</button><button type="button" class="add-btn secondary" id="printStudents">Print / PDF</button></div>
+        <div id="allStudentsList"></div>
+      </div></div>
+
+      <div class="sheet formsheet" id="sheet-editStudent"><header class="sheet-head"><button type="button" class="back" data-back aria-label="Back">‹</button><b>Edit student</b></header><div class="sheet-body"><div class="card"><form id="editStudentForm" class="row">
+        <input type="hidden" name="id">
+        <div class="field"><label>Student name</label><input name="name" required></div>
+        <div class="field"><label>Student / parent contact number</label>
+          <input name="phone" type="tel" inputmode="tel" pattern="[0-9]{10}" title="10-digit number" placeholder="10-digit phone number"></div>
+        <div class="field"><label>Monthly fee (₹)</label><input name="fee" type="number" min="0" required></div>
+        <div class="field"><label>Bus</label><select name="busId" required></select></div>
+        <button>Save changes</button>
+      </form></div></div></div>
 
       <!-- ---------- BOOKINGS ---------- -->
       <section id="bookings" class="panel">
@@ -902,6 +925,7 @@
        ===================================================== */
     function render() {
       renderSchool();
+      renderAllStudents();
       renderBookings();
       renderHealth();
       renderDrivers();
@@ -919,8 +943,8 @@
         const list = data.students.filter(s => s.busId === busId);
         const t = { count: list.length, toCollect: 0, collected: 0, online: 0, cash: 0, unknown: 0, paidCount: 0 };
         for (const s of list) {
-          t.toCollect += Number(s.fee) || 0;
           const p = s.payments?.[feeMonth];
+          t.toCollect += Number(p?.paid ? p.amount ?? s.fee : s.fee) || 0;
           if (p?.paid) {
             const amt = Number(p.amount ?? s.fee) || 0;
             t.collected += amt; t.paidCount++;
@@ -983,7 +1007,8 @@
                 ? `<button type="button" class="small secondary" data-fee-toggle="${s.id}" data-is-paid="true">Mark pending</button>`
                 : `<button type="button" class="small" data-fee-pay="${s.id}" data-mode="online">Paid online</button>
                    <button type="button" class="small orange" data-fee-pay="${s.id}" data-mode="cash">Paid cash</button>`}</td>
-            <td><button type="button" class="small danger" data-student-delete="${s.id}">Remove</button></td>
+            <td><button type="button" class="small secondary" data-student-edit="${s.id}">Edit</button>
+                <button type="button" class="small danger" data-student-delete="${s.id}">Remove</button></td>
           </tr>`;
       }), ['Student', 'Contact number', 'Monthly fee', 'Status / mode / date', '', '']);
 
@@ -1006,6 +1031,92 @@
         <tr><td>${esc(p.month)}</td><td>${esc(p.name)}</td><td>${inr(p.amount)}</td><td>${modeText(p.mode)}</td><td>${esc(p.date)}</td></tr>`),
         ['Month', 'Student', 'Amount', 'Mode', 'Paid on']);
     }
+
+    /* ---------- all students, bus by bus ---------- */
+    function studentsByBus() {
+      return data.buses.filter(b => b.school).map(bus => ({
+        bus,
+        students: data.students.filter(s => s.busId === bus.id).sort((a, b) => a.name.localeCompare(b.name))
+      }));
+    }
+
+    function renderAllStudents() {
+      const groups = studentsByBus();
+      const total  = groups.reduce((n, g) => n + g.students.length, 0);
+
+      $('#allStudentsList').innerHTML = !groups.length
+        ? '<div class="card empty">Add a school bus first.</div>'
+        : `<p class="muted">Total students: ${total}</p>` + groups.map(({ bus, students }) => `
+          <div class="card">
+            <h3>${esc(bus.reg.toUpperCase())} ${esc(bus.name || '')} (${students.length})</h3>
+            <div class="tablewrap">${students.length ? table(students.map((s, i) => `
+              <tr>
+                <td>${i + 1}. ${esc(s.name)}</td>
+                <td>${esc(s.phone || '—')}</td>
+                <td>${inr(s.fee)}</td>
+                <td><button type="button" class="small secondary" data-student-edit="${s.id}">Edit</button></td>
+              </tr>`), ['Student', 'Contact number', 'Monthly fee', '']) : '<div class="empty">No students in this bus.</div>'}</div>
+          </div>`).join('');
+    }
+
+    function openEditStudent(id) {
+      const s = data.students.find(x => x.id === id);
+      if (!s) return;
+      const f = $('#editStudentForm');
+      f.elements.busId.innerHTML = data.buses.filter(b => b.school)
+        .map(b => `<option value="${b.id}">${esc(b.reg.toUpperCase())} ${esc(b.name || '')}</option>`).join('');
+      f.elements.id.value    = s.id;
+      f.elements.name.value  = s.name;
+      f.elements.phone.value = s.phone || '';
+      f.elements.fee.value   = s.fee;
+      f.elements.busId.value = s.busId;
+      openSheet('sheet-editStudent');
+    }
+
+    $('#editStudentForm').onsubmit = async e => {
+      e.preventDefault();
+      const f = new FormData(e.target);
+      const s = data.students.find(x => x.id === f.get('id'));
+      if (!s) return;
+      const name = f.get('name').trim();
+      if (!name) return alert('Enter the student name.');
+
+      // older paid records without a saved amount keep the old fee
+      for (const p of Object.values(s.payments || {})) if (p.paid && p.amount == null) p.amount = Number(s.fee);
+
+      Object.assign(s, { name, phone: f.get('phone').trim(), fee: Number(f.get('fee')), busId: f.get('busId') });
+      await save();
+    };
+
+    $('#downloadStudents').onclick = () => {
+      // quote every value; stop spreadsheet apps reading typed text as a formula
+      const cell = v => {
+        let t = String(v ?? '');
+        if (/^[=+\-@]/.test(t)) t = "'" + t;
+        return '"' + t.replace(/"/g, '""') + '"';
+      };
+      const rows = [['Bus number', 'Bus name', 'Student', 'Contact number', 'Monthly fee']];
+      studentsByBus().forEach(({ bus, students }) => students.forEach(s =>
+        rows.push([bus.reg.toUpperCase(), bus.name || '', s.name, s.phone || '', s.fee])));
+
+      const blob = new Blob(['\ufeff' + rows.map(r => r.map(cell).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `students-buswise-${today()}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    };
+
+    $('#printStudents').onclick = () => {
+      $('#printArea')?.remove();
+      const area = document.createElement('div');
+      area.id = 'printArea';
+      area.innerHTML = `<h2>Vikas Tours And Travels: students bus-wise (${today()})</h2>` + $('#allStudentsList').innerHTML;
+      document.body.appendChild(area);
+      window.print();
+    };
 
     function renderBookings() {
       const date = $('#bookingDate').value;
@@ -1449,7 +1560,11 @@
         return save();
       }
 
+      if (d.studentEdit) return openEditStudent(d.studentEdit);
+
       if (d.studentDelete) {
+        const s = data.students.find(x => x.id === d.studentDelete);
+        if (!s || !confirm(`Remove ${s.name}? Their fee history will also be deleted. This cannot be undone.`)) return;
         data.students = data.students.filter(x => x.id !== d.studentDelete);
         return save();
       }
@@ -1605,6 +1720,9 @@
       "Net payable": "देय राशि", "+ Extra money": "+ अतिरिक्त पैसा",
       "Month-end total": "महीने का कुल", "Total salary": "कुल वेतन",
       "Total extra taken": "कुल अतिरिक्त लिया", "Still pending": "अभी बाकी",
+      "All students (bus-wise)": "सभी विद्यार्थी (बस के अनुसार)", "📋 All students (bus-wise)": "📋 सभी विद्यार्थी (बस के अनुसार)",
+      "Edit": "बदलें", "Edit student": "विद्यार्थी की जानकारी बदलें", "Save changes": "बदलाव सहेजें",
+      "Download list": "सूची डाउनलोड करें", "Print / PDF": "प्रिंट / PDF",
       "Driver": "ड्राइवर", "Status": "स्थिति", "Date": "तारीख", "Notes": "टिप्पणी"
     };
 
