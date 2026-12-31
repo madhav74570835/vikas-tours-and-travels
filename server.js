@@ -101,6 +101,7 @@ async function startSession(req, res, oldToken) {
   await saveSession(token);
   const secure = req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : '';
   res.setHeader('Set-Cookie', `session=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${SESSION_MS / 1000}${secure}`);
+  return token;   // the page also keeps it, for phones/apps that drop cookies
 }
 
 // Installable-app files
@@ -142,21 +143,62 @@ function readDataFile() {
   }
 }
 
-async function readData() {
+// Which version of the data each logged-in device has loaded
+const versionOf = text => crypto.createHash('sha256').update(text || '').digest('hex');
+const seenKey   = token => `seen:${hashToken(token)}`;
+
+async function readData(token) {
   needDatabase();
   if (!USE_REDIS) return readDataFile();
   const saved = await redis('GET', 'data');
+  await redis('SET', seenKey(token), versionOf(saved), 'EX', 30 * 24 * 60 * 60);
   // Until the first save, start from the data.json that was uploaded with the code
   return saved ? { ...blankData, ...JSON.parse(saved) } : readDataFile();
 }
 
-async function saveData(data) {
+const blocked = message => Object.assign(new Error(message), { status: 409 });
+const countItems = d => Object.keys(blankData).reduce((n, k) => n + (d[k]?.length || 0), 0);
+
+async function saveData(data, token) {
   needDatabase();
-  if (USE_REDIS) return redis('SET', 'data', JSON.stringify(data));
-  // Write to a temporary file first, then swap it in, so a crash can't corrupt data.json
-  const temp = DATA_FILE + '.tmp';
-  fs.writeFileSync(temp, JSON.stringify(data, null, 2));
-  fs.renameSync(temp, DATA_FILE);
+  if (!USE_REDIS) {
+    // Write to a temporary file first, then swap it in, so a crash can't corrupt data.json
+    const temp = DATA_FILE + '.tmp';
+    fs.writeFileSync(temp, JSON.stringify(data, null, 2));
+    fs.renameSync(temp, DATA_FILE);
+    return;
+  }
+
+  // Only one save at a time
+  if (!(await redis('SET', 'lock', '1', 'NX', 'EX', 10))) {
+    throw blocked('Another save is in progress. Refresh the page and try again.');
+  }
+  try {
+    const previous = await redis('GET', 'data');
+
+    // An old page must not overwrite newer changes
+    if ((await redis('GET', seenKey(token))) !== versionOf(previous)) {
+      throw blocked('NOT SAVED. The data changed on another device. Refresh the page (close and reopen the app), then enter it again.');
+    }
+
+    if (previous) {
+      // Never let an empty page wipe everything
+      if (countItems(data) === 0 && countItems(JSON.parse(previous)) > 1) {
+        throw blocked('NOT SAVED: this would delete all your data. Refresh the page and try again.');
+      }
+      // Keep copies: the last 100 versions, plus one per day for 90 days
+      const day = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+      await redis('LPUSH', 'history', previous);
+      await redis('LTRIM', 'history', 0, 99);
+      await redis('SET', `backup:${day}`, previous, 'NX', 'EX', 90 * 24 * 60 * 60);
+    }
+
+    const next = JSON.stringify(data);
+    await redis('SET', 'data', next);
+    await redis('SET', seenKey(token), versionOf(next), 'EX', 30 * 24 * 60 * 60);
+  } finally {
+    await redis('DEL', 'lock');
+  }
 }
 
 function send(res, status, body, type = 'application/json; charset=utf-8') {
@@ -183,7 +225,7 @@ function readBody(req) {
 }
 
 function getToken(req) {
-  return (req.headers.cookie || '')
+  return req.headers['x-session-token'] || (req.headers.cookie || '')
     .split(';').map(x => x.trim())
     .find(x => x.startsWith('session='))
     ?.slice(8);
@@ -294,8 +336,8 @@ const server = http.createServer(async (req, res) => {
       if (id !== LOGIN_ID || password !== LOGIN_PASSWORD) {
         return send(res, 401, { error: 'Login ID or password is incorrect.' });
       }
-      await startSession(req, res);
-      return send(res, 200, { ok: true });
+      const token = await startSession(req, res);
+      return send(res, 200, { ok: true, token });
     }
 
     // ---------- Logout ----------
@@ -312,8 +354,10 @@ const server = http.createServer(async (req, res) => {
 
       // The app calls this on start: if it succeeds the device is still logged in (and the year starts again)
       if (req.method === 'GET' && url.pathname === '/api/me') {
-        await startSession(req, res, getToken(req));
-        return send(res, 200, { ok: true });
+        const token = await startSession(req, res, getToken(req));
+        // The app is starting afresh: it must load the data again before it can save
+        if (USE_REDIS) await redis('DEL', seenKey(token));
+        return send(res, 200, { ok: true, token });
       }
 
       // Which toll source is switched on
@@ -323,7 +367,7 @@ const server = http.createServer(async (req, res) => {
 
       // Load saved data
       if (req.method === 'GET' && url.pathname === '/api/data') {
-        return send(res, 200, await readData());
+        return send(res, 200, await readData(getToken(req)));
       }
 
       // Save data
@@ -335,7 +379,7 @@ const server = http.createServer(async (req, res) => {
           if (!Array.isArray(value)) return send(res, 400, { error: `Invalid ${key} data.` });
           clean[key] = value;
         }
-        await saveData(clean);
+        await saveData(clean, getToken(req));
         return send(res, 200, { ok: true });
       }
 
@@ -396,7 +440,7 @@ const server = http.createServer(async (req, res) => {
     send(res, 200, html, 'text/html; charset=utf-8');
 
   } catch (error) {
-    send(res, 500, { error: error.message || 'Server error.' });
+    send(res, error.status || 500, { error: error.message || 'Server error.' });
   }
 });
 
